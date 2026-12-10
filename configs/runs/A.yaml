@@ -1,0 +1,12 @@
+# Run A. All runs share every setting except 'cond'.
+name: A
+cond: none
+split: configs/split.json
+steps: 30000
+batch: 16
+lr: 1.0e-3
+wd: 0.05
+warmup: 500
+workers: 8
+max_val_windows: 4000
+model: {hid_S: 32, hid_T: 256, N_S: 4, N_T: 6, mlp_ratio: 8.0, drop_path: 0.1, film_hidden: 128}
