@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cear_io import load_events, load_imu, load_joints, parse_name  # noqa: E402
+from cear_io import event_time_range, iter_events, load_imu, load_joints, parse_name  # noqa: E402
 from footstrike import detect_footstrikes, leg_fk_sagittal, signed_time_to_nearest  # noqa: E402
 
 CACHE = Path(os.environ.get("PROPRIO_CACHE", "/scratch4/workspace/knaskar_umass_edu-proprio/cache"))
@@ -38,24 +38,27 @@ def prev_hold(t_src, x_src, t_query):
     return x_src[np.clip(i, 0, len(t_src) - 1)]
 
 
-def bin_events(ev, t_edges, chunk_bins=500):
+def bin_events(d, t_edges, res):
+    """Stream events and accumulate per-bin, per-polarity counts at 120x160 (uint8, clipped)."""
     T = len(t_edges) - 1
-    out = np.zeros((T, 2, H, W), np.uint8)
-    sx, sy = ev["res"][0] / W, ev["res"][1] / H
-    clipped = 0
-    for b0 in range(0, T, chunk_bins):
-        b1 = min(T, b0 + chunk_bins)
-        lo, hi = np.searchsorted(ev["t"], [t_edges[b0], t_edges[b1]])
-        t = ev["t"][lo:hi]
-        b = ((t - t_edges[b0]) // BIN_US).astype(np.int64)
-        x = (ev["x"][lo:hi] / sx).astype(np.int64).clip(0, W - 1)
-        y = (ev["y"][lo:hi] / sy).astype(np.int64).clip(0, H - 1)
-        p = ev["p"][lo:hi].astype(np.int64)
-        idx = ((b * 2 + p) * H + y) * W + x
+    acc = np.zeros((T, 2, H, W), np.uint16)
+    sx, sy = res[0] / W, res[1] / H
+    t_lo, t_hi = t_edges[0], t_edges[-1]
+    for ev in iter_events(d):
+        t = ev["t"]
+        m = (t >= t_lo) & (t < t_hi)
+        if not m.any():
+            continue
+        b = ((t[m] - t_lo) // BIN_US).astype(np.int64)
+        x = (ev["x"][m] / sx).astype(np.int64).clip(0, W - 1)
+        y = (ev["y"][m] / sy).astype(np.int64).clip(0, H - 1)
+        p = ev["p"][m].astype(np.int64)
+        b0, b1 = int(b.min()), int(b.max()) + 1
+        idx = (((b - b0) * 2 + p) * H + y) * W + x
         c = np.bincount(idx, minlength=(b1 - b0) * 2 * H * W).reshape(b1 - b0, 2, H, W)
-        clipped += int((c > 255).sum())
-        out[b0:b1] = np.minimum(c, 255)
-    return out, clipped
+        acc[b0:b1] = np.minimum(acc[b0:b1].astype(np.int64) + c, 65535)
+    clipped = int((acc > 255).sum())
+    return np.minimum(acc, 255).astype(np.uint8), clipped
 
 
 def gait_labels(t_bins_end, jt_t, q, win_s=1.0):
@@ -102,15 +105,24 @@ def build(seq_dir):
     except FileExistsError:
         print("locked (another task is building)", name)
         return
-    ev, imu, jt =load_events(seq_dir), load_imu(seq_dir), load_joints(seq_dir)
+    try:
+        _build(seq_dir, out, name)
+    finally:
+        if not (out / "meta.json").exists():
+            (out / ".lock").rmdir()  # failed: release lock so a rerun can retry
+
+
+def _build(seq_dir, out, name):
+    imu, jt = load_imu(seq_dir), load_joints(seq_dir)
+    e0, e1, res = event_time_range(seq_dir)
     # common span; leave 100 ms margin so velocity / hold are well-defined
-    t0 = max(ev["t"][0], imu["t"][0], jt["t"][0]) + 100_000
-    t1 = min(ev["t"][-1], imu["t"][-1], jt["t"][-1]) - 100_000
+    t0 = max(e0, imu["t"][0], jt["t"][0]) + 100_000
+    t1 = min(e1, imu["t"][-1], jt["t"][-1]) - 100_000
     T = int((t1 - t0) // BIN_US)
     edges = t0 + np.arange(T + 1, dtype=np.int64) * BIN_US
     t_bins, t_end = edges[:-1], edges[1:]
 
-    counts, clipped = bin_events(ev, edges)
+    counts, clipped = bin_events(seq_dir, edges, res)
     mm = np.lib.format.open_memmap(out / "events.npy", mode="w+", dtype=np.uint8, shape=counts.shape)
     mm[:] = counts
     mm.flush()
