@@ -160,9 +160,33 @@ def summary():
                                 per_strike_xc_std=("lag_xc_std", "mean"),
                                 block_lag_std=("block_lag_std", "mean"))
     by.to_csv(R / "summary_by_gait.csv")
+    # per-bin gait labels from the Phase 1 cache (comb sequences mix trot/bound/pronk)
+    import os
+    from preprocess import GAITS
+    cache = Path(os.environ.get("PROPRIO_CACHE", "/scratch4/workspace/knaskar_umass_edu-proprio/cache"))
+    g_rows = []
+    for s in df.seq:
+        p = cache / s / "proprio.npz"
+        if not p.exists():
+            continue
+        z = np.load(p)
+        tb, g, st = z["t_bins"], z["gait"], z["strikes"]
+        st = st[(st >= tb[0]) & (st < tb[-1] + 10000)]
+        gs = g[np.clip(np.searchsorted(tb, st, side="right") - 1, 0, len(g) - 1)]
+        for gi, nm in enumerate(GAITS):
+            g_rows.append({"seq": s, "label": nm, "minutes": (g == gi).sum() * 0.01 / 60,
+                           "strikes": int((gs == gi).sum())})
+    gl = pd.DataFrame(g_rows)
+    if len(gl):
+        gl.groupby("label")[["minutes", "strikes"]].sum().to_csv(R / "by_gait_label.csv")
     with open(R / "summary.md", "w") as f:
         f.write(df.round(2).to_markdown(index=False) + "\n\n" + by.round(2).to_markdown() + "\n")
         f.write(f"\nTOTAL minutes: {df.dur_s.sum() / 60:.1f}, strikes: {df.strikes.sum()}\n")
+        if len(gl):
+            f.write("\n### By per-bin gait label (joint-phase classifier)\n\n"
+                    + gl.groupby("label")[["minutes", "strikes"]].sum().round(1).to_markdown() + "\n")
+    if len(gl):
+        print(gl.groupby("label")[["minutes", "strikes"]].sum().round(1).to_string())
     print(by.round(2).to_string())
     print(f"TOTAL minutes: {df.dur_s.sum() / 60:.1f}, strikes: {df.strikes.sum()}")
 
