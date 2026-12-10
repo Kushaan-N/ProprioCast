@@ -65,6 +65,8 @@ def load_cam_imu(d: Path):
         for s in b:
             rows.append((s.timestamp, s.accelerometerX, s.accelerometerY, s.accelerometerZ,
                          s.gyroscopeX, s.gyroscopeY, s.gyroscopeZ))
+    if not rows:  # CEAR files declare an 'imu' stream but it is empty
+        return None
     a = np.array(rows, dtype=np.float64)
     return {"t": a[:, 0].astype(np.int64), "acc": a[:, 1:4], "gyro": a[:, 4:7]}
 
