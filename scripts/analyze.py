@@ -46,13 +46,25 @@ def load(run_dir):
     return df, names
 
 
-def boot_ci(diff_by_win, n=2000, seed=0):
+def boot_contrast(d, n=2000, seed=0):
+    """Window-block bootstrap of a paired contrast, weighting every target bin equally.
+
+    d: per-bin frame with win, near, diff (x better than y, signed), ref (y's metric).
+    Returns point estimates and 95% CIs for: mean diff near / else / all, the difference
+    near-else (does the gain concentrate after strikes?), and the relative gain diff/ref near and else.
+    """
+    g = d.assign(dn=d["diff"] * d.near, de=d["diff"] * ~d.near, rn=d.ref * d.near, re=d.ref * ~d.near,
+                 nn=d.near.astype(float), ne=(~d.near).astype(float)).groupby("win")[
+        ["dn", "de", "rn", "re", "nn", "ne"]].sum().values
+    def stats(S):
+        dn, de, rn, re, nn, ne = S
+        return np.array([dn / nn, de / ne, (dn + de) / (nn + ne), dn / nn - de / ne, dn / rn, de / re])
+    point = stats(g.sum(0))
     rng = np.random.default_rng(seed)
-    v = diff_by_win.values
-    if len(v) < 5:
-        return np.nan, np.nan
-    m = np.array([v[rng.integers(0, len(v), len(v))].mean() for _ in range(n)])
-    return float(np.percentile(m, 2.5)), float(np.percentile(m, 97.5))
+    bs = np.array([stats(g[rng.integers(0, len(g), len(g))].sum(0)) for _ in range(n)])
+    lo, hi = np.percentile(bs, 2.5, 0), np.percentile(bs, 97.5, 0)
+    keys = ["near", "else", "all", "near-else", "rel_near", "rel_else"]
+    return {k: (point[i], lo[i], hi[i]) for i, k in enumerate(keys)}
 
 
 def main():
@@ -97,6 +109,10 @@ def main():
             row[c + "_sd"] = p[c].std(ddof=1) if len(p) > 1 else np.nan
         rows.append(row)
     head = pd.DataFrame(rows).set_index("run")
+    if "mean" in head.index:  # error relative to the mean-of-inputs baseline: removes event-density effects
+        for m in ("mse", "nll"):
+            for r in ("near", "else"):
+                head[f"{m}_{r}_rel_meanbase"] = head[f"{m}_{r}"] / head.loc["mean", f"{m}_{r}"]
     head.to_csv(out / "headline.csv")
 
     # ---------- paired contrasts on identical bins (seed-averaged per bin)
@@ -113,16 +129,17 @@ def main():
         for metric, sign in (("iou", 1), ("nll", -1), ("mse", -1)):
             d = base.copy()
             d["diff"] = sign * (seed_avg(x, metric) - seed_avg(y, metric))  # positive = x better
-            for region, msk in (("near", d.near), ("else", ~d.near), ("all", d.near | ~d.near)):
-                g = d[msk].groupby("win")["diff"].mean()
-                lo, hi = boot_ci(g)
-                # per-seed spread of the contrast (pairs seeds by index when both have >1)
-                ps = []
-                for i in range(min(len(data[x]), len(data[y]))):
-                    dx, dy = data[x][i], data[y][i]
-                    ps.append(sign * (dx[msk.values][metric].mean() - dy[msk.values][metric].mean()))
+            d["ref"] = seed_avg(y, metric)
+            st = boot_contrast(d)
+            for region, (pt, lo, hi) in st.items():
+                ps = []  # per-seed spread of the contrast (seeds paired by index)
+                if region in ("near", "else", "all"):
+                    msk = {"near": d.near, "else": ~d.near, "all": d.near | ~d.near}[region].values
+                    for i in range(min(len(data[x]), len(data[y]))):
+                        dx, dy = data[x][i], data[y][i]
+                        ps.append(sign * (dx[msk][metric].mean() - dy[msk][metric].mean()))
                 contrasts.append({"contrast": f"{x}-{y}", "metric": metric, "region": region,
-                                  "mean_better": float(d[msk]["diff"].mean()), "ci_lo": lo, "ci_hi": hi,
+                                  "estimate": float(pt), "ci_lo": float(lo), "ci_hi": float(hi),
                                   "seed_sd": float(np.std(ps, ddof=1)) if len(ps) > 1 else np.nan,
                                   "per_seed": [round(float(v), 5) for v in ps]})
     con = pd.DataFrame(contrasts)
@@ -132,7 +149,7 @@ def main():
     centers = (DT_EDGES[:-1] + DT_EDGES[1:]) / 2 * 1e3
     curves = {}
     for metric in ("iou", "nll", "mse"):
-        fig, axs = plt.subplots(1, 2, figsize=(15, 5))
+        fig, axs = plt.subplots(1, 3, figsize=(21, 5))
         for name, dfs in data.items():
             ys = []
             for df in dfs:
@@ -141,6 +158,8 @@ def main():
             ys = np.array(ys)
             curves[(metric, name)] = ys
             m = np.nanmean(ys, 0)
+            if name in ("last", "mean"):  # baselines are far off-scale; shown via the ratio panel
+                continue
             axs[0].plot(centers, m, color=COLORS.get(name), label=f"{name} (n={len(dfs)})",
                         ls="--" if name in ("last", "mean") else "-")
             if len(dfs) > 1:
@@ -161,6 +180,19 @@ def main():
                     axs[1].fill_between(centers, m - sd, m + sd, color=COLORS.get(name), alpha=0.2)
             axs[1].axhline(0, color="k", lw=0.8)
             axs[1].set_ylabel(f"improvement over A ({'ΔIoU' if metric == 'iou' else '−Δ' + metric})")
+        mb = curves.get((metric, "mean"))
+        if mb is not None:
+            for name in data:
+                if name in ("last", "mean"):
+                    continue
+                r = curves[(metric, name)] / mb[0]
+                m = np.nanmean(r, 0)
+                axs[2].plot(centers, m, color=COLORS.get(name), label=name)
+                if len(r) > 1:
+                    sd = np.nanstd(r, 0, ddof=1)
+                    axs[2].fill_between(centers, m - sd, m + sd, color=COLORS.get(name), alpha=0.2)
+            axs[2].set_ylabel(f"{metric} / {metric} of mean-of-inputs baseline"
+                              + (" (higher better)" if metric == "iou" else " (lower better)"))
         for ax in axs:
             ax.axvspan(NEAR[0] * 1e3, NEAR[1] * 1e3, color="tab:red", alpha=0.08)
             ax.axvline(0, color="tab:red", lw=0.8)
@@ -180,10 +212,20 @@ def main():
                 br.append({"run": name, "seed": si, "by": "horizon_ms", "key": int(h) * 10,
                            "iou": g.iou.mean(), "mse": g.mse.mean(), "nll": g.nll.mean(),
                            "iou_near": g[g.near].iou.mean(), "iou_else": g[~g.near].iou.mean()})
+            if seq_names is not None:
+                light = np.array([str(n).split("_")[1] for n in seq_names])[df.seq.values.astype(int)]
+                for li, g in df.groupby(light):
+                    br.append({"run": name, "seed": si, "by": "light", "key": li, "n": len(g),
+                               "iou": g.iou.mean(), "mse": g.mse.mean(), "nll": g.nll.mean(),
+                               "iou_near": g[g.near].iou.mean(), "iou_else": g[~g.near].iou.mean(),
+                               "nll_near": g[g.near].nll.mean(), "nll_else": g[~g.near].nll.mean(),
+                               "mse_near": g[g.near].mse.mean(), "mse_else": g[~g.near].mse.mean()})
             for gi, g in df.groupby("gait"):
                 br.append({"run": name, "seed": si, "by": "gait", "key": GAITS[int(gi)], "n": len(g),
                            "iou": g.iou.mean(), "mse": g.mse.mean(), "nll": g.nll.mean(),
-                           "iou_near": g[g.near].iou.mean(), "iou_else": g[~g.near].iou.mean()})
+                           "iou_near": g[g.near].iou.mean(), "iou_else": g[~g.near].iou.mean(),
+                           "nll_near": g[g.near].nll.mean(), "nll_else": g[~g.near].nll.mean(),
+                           "mse_near": g[g.near].mse.mean(), "mse_else": g[~g.near].mse.mean()})
     br = pd.DataFrame(br)
     agg = br.groupby(["by", "key", "run"]).agg(["mean", "std"]).drop(columns="seed", level=0)
     agg.to_csv(out / "breakdowns.csv")
@@ -213,15 +255,16 @@ def main():
     with open(out / "summary.md", "w") as f:
         f.write("## Headline (test split; mean ± sd over seeds)\n\n")
         cols = ["seeds", "iou_near", "iou_near_sd", "iou_else", "iou_else_sd", "nll_near", "nll_near_sd",
-                "nll_else", "nll_else_sd", "mse_near", "mse_else"]
+                "nll_else", "nll_else_sd", "mse_near", "mse_else"] + [c for c in head.columns if c.endswith("rel_meanbase")]
         f.write(head[cols].round(5).to_markdown() + "\n\n")
-        f.write("## Paired contrasts (positive = first run better; 95% bootstrap CI over test windows)\n\n")
+        f.write("## Paired contrasts (positive = first run better; seed-averaged per bin; 95% window-block bootstrap CI, bins weighted equally)\n\n"
+                "near-else: gain near strikes minus gain elsewhere. rel_*: gain / second run's metric in that region.\n\n")
         f.write(con.round(5).to_markdown(index=False) + "\n\n")
         n_near = int(base.near.sum())
         f.write(f"test target bins: {len(base)}, near-strike bins: {n_near} ({100 * n_near / len(base):.1f}%), "
                 f"test sequences: {list(seq_names) if seq_names is not None else '?'}\n")
     print(head[["seeds", "iou_near", "iou_else", "nll_near", "nll_else"]].round(4).to_string())
-    print(con[con.metric.isin(["iou", "nll"])].round(5).to_string())
+    print(con.drop(columns="per_seed").round(5).to_string())
 
 
 if __name__ == "__main__":
