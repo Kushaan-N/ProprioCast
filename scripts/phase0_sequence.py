@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from cear_io import load_cam_imu, load_events, load_imu, load_joints, parse_name  # noqa: E402
+from cear_io import event_time_range, iter_events, load_cam_imu, load_imu, load_joints, parse_name  # noqa: E402
 from footstrike import (detect_footstrikes, joint_impact_lag_ms, kinematic_touchdowns,  # noqa: E402
                         vertical_accel)
 
@@ -40,17 +40,25 @@ def main(d):
     d = Path(d)
     name = d.name
     meta = parse_name(name)
-    ev = load_events(d)
+    t0, t1, res = event_time_range(d)
+    # stream events: 1 ms rate histogram + totals (bounded memory for long sequences)
+    edges = np.arange(t0, t1 + 1000, 1000)
+    er = np.zeros(len(edges) - 1, np.int64)
+    n_ev, n_on = 0, 0
+    for ch in iter_events(d):
+        er += np.histogram(ch["t"], edges)[0]
+        n_ev += len(ch["t"])
+        n_on += int(ch["p"].sum())
+    er_t = edges[:-1] + 500
     imu = load_imu(d)
     jt = load_joints(d)
     cimu = load_cam_imu(d)
 
-    t0, t1 = int(ev["t"][0]), int(ev["t"][-1])
     info = {"seq": name, **meta,
             "files": sorted(p.name for p in d.iterdir()),
-            "events": {"n": int(len(ev["t"])), "res": ev["res"], "t0": t0, "t1": t1,
-                       "duration_s": (t1 - t0) / 1e6, "mean_rate_per_ms": len(ev["t"]) / ((t1 - t0) / 1e3),
-                       "polarity_frac_on": float(ev["p"].mean())},
+            "events": {"n": n_ev, "res": res, "t0": t0, "t1": t1,
+                       "duration_s": (t1 - t0) / 1e6, "mean_rate_per_ms": n_ev / ((t1 - t0) / 1e3),
+                       "polarity_frac_on": n_on / max(n_ev, 1)},
             "vectornav": {"n": int(len(imu["t"])), "rate_hz": rate_hz(imu["t"]), "cols": 13,
                           "duration_s": float((imu["t"][-1] - imu["t"][0]) / 1e6)},
             "joint": {"n": int(len(jt["t"])), "rate_hz": rate_hz(jt["t"]), "shape": list(jt["q"].shape),
@@ -85,10 +93,6 @@ def main(d):
     la, lv = joint_impact_lag_ms(fs_t, jt["t"], jt["q"])
     info["joint_vs_imu"] = {"joint_accel_peak_ms": la, "joint_vel_peak_ms": lv}
 
-    # event rate at 1 ms
-    edges = np.arange(t0, t1 + 1000, 1000)
-    er, _ = np.histogram(ev["t"], edges)
-    er_t = edges[:-1] + 500
     # vertical accel on 1 ms grid
     av1 = np.interp(er_t, tg, avh)
 
