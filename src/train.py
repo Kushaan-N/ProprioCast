@@ -114,6 +114,10 @@ def main():
     seed_all(a.seed)
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print("host", os.uname().nodename, "device", dev, torch.cuda.get_device_name() if dev.type == "cuda" else "")
+    # bf16 autocast on Ampere+, fp16 + GradScaler on older GPUs (e.g. 2080 Ti)
+    amp_dtype = torch.bfloat16 if dev.type == "cuda" and torch.cuda.is_bf16_supported() else torch.float16
+    use_amp = dev.type == "cuda"
+    print("amp dtype", amp_dtype)
 
     norm = get_norm(split, CACHE / f"norm_{Path(cfg['split']).stem}.json")
     save_norm(norm, run / "norm.json")
@@ -133,6 +137,7 @@ def main():
         warm = cfg.get("warmup", 500)
         sched = torch.optim.lr_scheduler.LambdaLR(
             opt, lambda s: min(1, (s + 1) / warm) * 0.5 * (1 + math.cos(math.pi * min(1.0, s / steps))))
+        scaler = torch.amp.GradScaler("cuda", enabled=use_amp and amp_dtype == torch.float16)
         start = 0
         ck = run / "ckpt.pt"
         if ck.exists():  # resume after preemption
@@ -157,14 +162,16 @@ def main():
             x = torch.log1p(bt["x"].to(dev, non_blocking=True).float())
             y = bt["y"].to(dev, non_blocking=True).float()
             c = bt["c"].to(dev, non_blocking=True)
-            with torch.autocast("cuda", dtype=torch.bfloat16, enabled=dev.type == "cuda"):
+            with torch.autocast("cuda", dtype=amp_dtype, enabled=use_amp):
                 logr = model(x, c)
             logr = logr.float().clamp(-12, 8)
             loss = (torch.exp(logr) - y * logr).mean()
             opt.zero_grad(set_to_none=True)
-            loss.backward()
+            scaler.scale(loss).backward()
+            scaler.unscale_(opt)
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            opt.step()
+            scaler.step(opt)
+            scaler.update()
             sched.step()
             run_loss += loss.item()
             if (step + 1) % 100 == 0:
@@ -185,7 +192,7 @@ def main():
 
     def predict(bt):
         x = torch.log1p(bt["x"].to(dev, non_blocking=True).float())
-        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=dev.type == "cuda"):
+        with torch.autocast("cuda", dtype=amp_dtype, enabled=use_amp):
             return torch.exp(model(x, bt["c"].to(dev)).float().clamp(-12, 8))
 
     ev_val = evaluate(predict, val_ds, dev)
