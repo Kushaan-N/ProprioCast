@@ -112,7 +112,7 @@ class EventWindows(Dataset):
     def __getitem__(self, i):
         si, st = self.idx[i]
         s = self.seqs[si]
-        ev = torch.from_numpy(np.ascontiguousarray(s.ev[st:st + WIN]))
+        ev = torch.from_numpy(np.array(s.ev[st:st + WIN]))  # copy out of read-only memmap
         return {"x": ev[:IN_BINS], "y": ev[IN_BINS:],
                 "c": torch.from_numpy(self.cond_vec(i)),
                 "strike_dt": torch.from_numpy(s.strike_dt[st + IN_BINS:st + WIN].copy()),
