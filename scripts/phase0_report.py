@@ -47,6 +47,28 @@ def block_lags(z, block_s=10):
     return np.array(out_t), np.array(out_l)
 
 
+def narrow_peak(z, half=15, block_s=10, min_n=15):
+    """Triggered-average event-rate peak within +-half ms of the IMU strike.
+
+    The |accel| average has a second impact ~20 ms after the first (other leg pair), which
+    makes a wide cross-correlation ambiguous; the event-rate jump at the first impact is
+    sharp, so its argmax in a narrow window is the cleaner lag estimate.
+    Returns (lag_ms, modulation_depth, block_mean, block_sd, n_blocks).
+    """
+    e = z["snip_er"]
+    if len(e) == 0:
+        return (np.nan,) * 5
+    m = e.mean(0)
+    pk = int(np.argmax(m[WIN - half:WIN + half + 1])) - half
+    depth = float(m[WIN - half:WIN + half + 1].max() / np.median(m[:50]))
+    t = z["fs_t"][:len(e)]
+    blocks = ((t - t[0]) // int(block_s * 1e6)).astype(int)
+    bl = [int(np.argmax(e[blocks == b].mean(0)[WIN - half:WIN + half + 1])) - half
+          for b in np.unique(blocks) if (blocks == b).sum() >= min_n]
+    bl = np.array(bl, float)
+    return pk, depth, float(bl.mean()) if len(bl) else np.nan, float(bl.std()) if len(bl) else np.nan, len(bl)
+
+
 def bootstrap_lag(z, nboot=200, k=20, seed=0):
     """Spread of triggered-average lag estimated from random groups of k strikes."""
     rng = np.random.default_rng(seed)
@@ -139,7 +161,9 @@ def summary():
         info = json.loads(j.read_text())
         z = np.load(j.with_suffix(".npz"))
         bt, bl = block_lags(z)
+        npk, depth, nb_mean, nb_sd, nb_n = narrow_peak(z)
         rows.append({
+            "lag_narrow": npk, "mod_depth": depth, "lag_narrow_block_sd": nb_sd, "n_blocks": nb_n,
             "seq": info["seq"], "gait": info["gait"], "env": info["env"], "dur_s": info["overlap_s"],
             "strikes": info["n_footstrikes"], "strikes_per_s": info["strikes_per_s"],
             "ev_per_ms": info["events"]["mean_rate_per_ms"],
@@ -158,7 +182,9 @@ def summary():
                                 strikes=("strikes", "sum"), lag_trig_mean=("lag_trig", "mean"),
                                 lag_trig_std_across_seq=("lag_trig", "std"),
                                 per_strike_xc_std=("lag_xc_std", "mean"),
-                                block_lag_std=("block_lag_std", "mean"))
+                                block_lag_std=("block_lag_std", "mean"),
+                                lag_narrow_mean=("lag_narrow", "mean"), lag_narrow_sd_across_seq=("lag_narrow", "std"),
+                                lag_narrow_block_sd=("lag_narrow_block_sd", "mean"), mod_depth=("mod_depth", "mean"))
     by.to_csv(R / "summary_by_gait.csv")
     # per-bin gait labels from the Phase 1 cache (comb sequences mix trot/bound/pronk)
     import os
