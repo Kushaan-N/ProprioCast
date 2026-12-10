@@ -5,7 +5,7 @@
 #SBATCH --partition=gpu,gpu-preempt
 #SBATCH --requeue
 #SBATCH --gres=gpu:1
-#SBATCH --constraint=bf16
+#SBATCH --constraint=sm_75
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=48G
 # usage: sbatch jobs/train.sbatch <config.yaml> <seed> [extra args]
