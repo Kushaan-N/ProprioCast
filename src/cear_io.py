@@ -26,7 +26,7 @@ def seq_dir(name: str) -> Path:
 
 
 def event_file(d: Path) -> Path:
-    fs = sorted(Path(d).glob("event_*.aedat4"))
+    fs = sorted(Path(d).glob("*.aedat4"))  # indoor: event_*.aedat4, backflip: dvxplorerlite320.aedat4
     if not fs:
         raise FileNotFoundError(f"no aedat4 in {d}")
     return fs[0]
@@ -48,6 +48,34 @@ def load_events(d: Path):
     a = np.concatenate(chunks)
     return {"t": a["timestamp"].astype(np.int64), "x": a["x"], "y": a["y"],
             "p": a["polarity"].astype(np.int8), "res": tuple(res)}
+
+
+def event_time_range(d: Path):
+    import dv_processing as dv
+
+    r = dv.io.MonoCameraRecording(str(event_file(d)))
+    t0, t1 = r.getTimeRange()
+    return int(t0), int(t1), tuple(r.getEventResolution())
+
+
+def iter_events(d: Path, chunk=20_000_000):
+    """Stream events in time order as dicts of arrays (~chunk events each); bounded memory."""
+    import dv_processing as dv
+
+    r = dv.io.MonoCameraRecording(str(event_file(d)))
+    buf, n = [], 0
+    while True:
+        b = r.getNextEventBatch()
+        if b is not None and b.size():
+            a = b.numpy()
+            buf.append(a)
+            n += len(a)
+        if (b is None and buf) or n >= chunk:
+            a = np.concatenate(buf)
+            buf, n = [], 0
+            yield {"t": a["timestamp"], "x": a["x"], "y": a["y"], "p": a["polarity"]}
+        if b is None:
+            break
 
 
 def load_cam_imu(d: Path):
