@@ -15,7 +15,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from cear_io import load_cam_imu, load_events, load_imu, load_joints, parse_name  # noqa: E402
-from footstrike import (detect_footstrikes, kinematic_touchdowns, resample_uniform,  # noqa: E402
+from footstrike import (detect_footstrikes, joint_impact_lag_ms, kinematic_touchdowns,  # noqa: E402
                         vertical_accel)
 
 OUT = Path(__file__).resolve().parents[1] / "results" / "phase0"
@@ -82,6 +82,8 @@ def main(d):
                                       "iqr": np.percentile(dtd, [25, 75]).tolist()}
     else:
         dtd = np.array([])
+    la, lv = joint_impact_lag_ms(fs_t, jt["t"], jt["q"])
+    info["joint_vs_imu"] = {"joint_accel_peak_ms": la, "joint_vel_peak_ms": lv}
 
     # event rate at 1 ms
     edges = np.arange(t0, t1 + 1000, 1000)
