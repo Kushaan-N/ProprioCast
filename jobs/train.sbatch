@@ -2,7 +2,8 @@
 #SBATCH --job-name=proprio-train
 #SBATCH --output=/scratch4/workspace/knaskar_umass_edu-proprio/logs/%x-%j.out
 #SBATCH --time=04:00:00
-#SBATCH --partition=gpu
+#SBATCH --partition=gpu,gpu-preempt
+#SBATCH --requeue
 #SBATCH --gres=gpu:1
 #SBATCH --constraint=bf16
 #SBATCH --cpus-per-task=8
