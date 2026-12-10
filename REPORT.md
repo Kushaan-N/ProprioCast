@@ -86,3 +86,159 @@ Code: `src/preprocess.py`, `src/data.py`. Cache: `/scratch4/workspace/knaskar_um
 Gate figures: `results/phase1/window_*.png` (one trot, one pronk landing). The footstrike line
 coincides with the vertical-accel spike and an event-rate change; encoder steps and IMU samples
 line up on the shared axis.
+
+## Phase 2: events-only baseline (run A) and trivial baselines
+
+Code: `src/model.py` (SimVP-gSTA vendored from OpenSTL, Apache-2.0, plus FiLM), `src/train.py`,
+`src/baselines.py`. Configs: `configs/runs/{A..E}.yaml` (identical except `cond`).
+- Input: 10 bins (100 ms) of log1p counts, 2 polarities, 120×160; output: log-rate for the next 5 bins.
+- Loss: Poisson NLL on counts. This handles the imbalance (≈87% of pixels are empty per bin)
+  without a hand-tuned positive weight; output bias initialised to the mean log rate.
+- 3.07 M parameters (hid_S 32, hid_T 192, 4+4 blocks). AdamW lr 1e-3, wd 0.05, 500 warm-up
+  steps, cosine schedule, batch 16, 20k steps (320k samples, ≈0.6 epoch of the ~540k stride-1 training windows), bf16,
+  ~65 min per run on the allocated GPUs (sm_80 or newer). Seeds 0, 1, 2 set init, data order and dropout.
+- IoU: predicted active = rate > τ, true active = count > 0; τ chosen on val (home1) per run from
+  a fixed grid (every run picked τ = 0.3; repeat-last 0.05, mean 0.2). MSE and NLL are per pixel on counts.
+
+Test split (14 sequences, 4 unseen environments, 162,715 target bins):
+
+| | IoU ↑ | MSE ↓ | NLL ↓ |
+|---|---|---|---|
+| repeat last bin | 0.212 | 1.608 | 2.310 |
+| mean of the 10 input bins | 0.222 | 1.087 | 1.207 |
+| **A** (3 seeds) | **0.349 ± 0.001** | **0.461 ± 0.002** | **0.368 ± 0.000** |
+
+**Gate:** A beats both baselines by a wide margin at every horizon (10–50 ms) and in every gait.
+**Error rises at footstrikes:** yes for raw error. A's MSE is 0.61 in the 30 ms after a strike
+vs 0.44 elsewhere (NLL 0.43 vs 0.36), and the MSE curve peaks at the strike
+(`results/phase4/figs/main_mse_vs_footstrike.png`, left). Part of that rise is simply more events
+after a strike. Normalised by the mean-of-inputs baseline (right panel), A's MSE ratio is still
+higher after strikes (0.49 vs 0.41, peaking at +20…+50 ms), but the NLL ratio is not (0.29 vs 0.31).
+IoU goes the other way: it is *higher* near strikes (0.377 vs 0.345), because denser activity
+makes the thresholded active-pixel IoU easier. So the "harder at footstrikes" premise holds for
+squared error, is ambiguous for NLL, and does not hold for IoU.
+
+## Phase 3: runs A–E
+
+Each run is 3 seeds with identical hyperparameters (15 jobs). Conditioning is a per-sample vector →
+2-layer MLP (64 hidden) → per-channel γ, β applied as h·(1+γ)+β after each translator block
+(last layer zero-initialised, so every run starts as A). FiLM has 0.14–0.16 M parameters
+(≈5% of the model). A is fed a zero vector of C's width, so A, C and E have exactly the same
+parameter count.
+
+| run | conditioning vector (z-scored with train stats) | dim |
+|---|---|---|
+| A | zeros | 480 |
+| B | IMU gyro+accel, 4 samples per bin × 10 input bins | 240 |
+| C | B + 12 joint angles + 12 joint velocities per input bin | 480 |
+| D | C + the 12 joint angles at the end of each of the 5 *target* bins (angles only) | 540 |
+| E | C's vector taken from a random window ≥1 s away in the same sequence (fixed per window) | 480 |
+
+All 15 runs finished 20k steps; training losses are in `runs/<run>_s<seed>/log.csv` on scratch.
+
+## Phase 4: analysis
+
+Scripts: `scripts/analyze.py` (everything below except the per-environment table),
+`scripts/analyze_per_env.py`. Outputs: `results/phase4/{headline,contrasts,breakdowns,per_env_contrasts}.csv`,
+`summary.md`, `figs/main_{iou,nll,mse}_vs_footstrike.png`, `figs/breakdown_horizon_gait.png`.
+"Near" = target bin centre 0–30 ms after the nearest IMU footstrike (11.9% of test bins).
+
+**Headline (test, mean over 3 seeds; seed SD ≤ 0.001 IoU, ≤ 0.0004 NLL):**
+
+| run | IoU near | IoU else | NLL near | NLL else | MSE near | MSE else |
+|---|---|---|---|---|---|---|
+| A | 0.3770 | 0.3449 | 0.4345 | 0.3584 | 0.607 | 0.442 |
+| B | 0.3926 | 0.3614 | 0.4130 | 0.3424 | 0.531 | 0.388 |
+| C | 0.3954 | 0.3638 | 0.4079 | 0.3398 | 0.510 | 0.379 |
+| D | 0.3958 | 0.3641 | 0.4074 | 0.3395 | 0.508 | 0.379 |
+| E | 0.3761 | 0.3441 | 0.4353 | 0.3591 | 0.608 | 0.443 |
+| repeat last | 0.2251 | 0.2106 | 2.708 | 2.256 | 1.881 | 1.571 |
+| mean of inputs | 0.2304 | 0.2206 | 1.476 | 1.170 | 1.229 | 1.068 |
+
+**Paired contrasts** (same test bins, seed-averaged; relative = % reduction of the second run's
+error; 95% CI from a window-block bootstrap; "Δnear−else" = absolute gain near minus elsewhere):
+
+| contrast | NLL rel. near | NLL rel. else | NLL Δnear−else [95% CI] | MSE rel. near | MSE rel. else | IoU near / else |
+|---|---|---|---|---|---|---|
+| B vs A | 5.0% | 4.5% | +0.0056 [0.0043, 0.0069] | 12.6% | 12.2% | +0.0156 / +0.0165 |
+| C vs B | 1.2% | 0.8% | +0.0024 [0.0018, 0.0031] | 3.9% | 2.2% | +0.0028 / +0.0024 |
+| D vs C | 0.11% | 0.08% | +0.0002 [0.0000, 0.0004] | 0.4% | 0.2% | +0.0005 / +0.0002 |
+| E vs A | −0.18% | −0.18% | −0.0001 [−0.0003, 0.0001] | −0.2% | −0.3% | −0.0009 / −0.0008 |
+| C vs E | 6.3% | 5.4% | +0.0081 [0.0067, 0.0095] | 16.2% | 14.4% | +0.0192 / +0.0198 |
+
+B vs A, C vs B, C vs A and C vs E have the same sign in all 3 seed pairs. D vs C has one seed pair at ≈0
+or slightly negative; E vs A is ≈0 by design and its MSE sign varies by seed. The CIs resample test windows, but there are only 4 test environments, so
+they understate environment-level uncertainty. The per-environment table below is the honest check.
+
+**Per test environment** (% NLL reduction, seed-averaged, near / else):
+
+| | classroom | home2 | kitchen | lab2 |
+|---|---|---|---|---|
+| B vs A | 6.7 / 5.0 | 2.8 / 3.3 | 3.6 / 4.1 | 5.6 / 4.8 |
+| C vs B | 2.8 / 1.1 | 0.2 / 0.4 | 1.1 / 0.6 | 1.0 / 0.8 |
+| D vs C | 0.13 / 0.05 | −0.05 / 0.00 | 0.14 / 0.00 | 0.18 / 0.16 |
+| E vs A | −0.06 / −0.22 | −0.20 / −0.03 | −0.07 / −0.10 | −0.25 / −0.25 |
+
+**Time course** (`figs/main_*_vs_footstrike.png`, middle panels): the gain of B, C and D over A
+is roughly flat between strikes (≈0.015–0.02 NLL). It peaks in the bins from −10 to +20 ms around
+the strike, and again more than 100 ms from any strike (standing, turning, gait transitions, where
+body rotation dominates the image motion and the gyro is most informative). C separates from B
+mainly from 0 to +30 ms. E's curve sits on zero everywhere.
+
+**Breakdowns** (`breakdowns.csv`, `figs/breakdown_horizon_gait.png`): the ranking
+A ≈ E < B < C ≈ D holds at every horizon and in every gait. The gain grows with horizon
+(C vs A NLL: 3.0% at 10 ms → 7.2% at 50 ms) and is present in both lighting conditions
+(well-lit and HDR test sequences, same ordering).
+
+### Interpretation against the brief's rules
+
+- **B better than A: yes, clearly.** Past IMU reduces NLL by 4.5% and MSE by 12% overall, and
+  improves IoU by 0.016. This is consistent across seeds, environments, gaits and horizons.
+- **E falls back to A: yes.** Proprioception from the wrong time is slightly *worse* than nothing
+  (−0.2%). The gain comes from the time-aligned signal, not from extra parameters or a
+  conditioning pathway acting as a bias. This is the control the brief asked for before any claim.
+- **C better than B near footstrikes: yes, but small.** Adding joint angles and velocities improves
+  every environment, and the gain is larger in the 30 ms after strikes than elsewhere
+  (NLL 1.2% vs 0.8%; MSE 3.9% vs 2.2%; the difference-in-differences CI excludes 0).
+  Two caveats:
+  - The near-strike concentration is carried mostly by classroom; home2 shows none, and kitchen
+    and lab2 show a small one.
+  - On IoU the near/else difference is negligible (+0.0004).
+
+  My reading: **the core hypothesis holds weakly.** Leg state carries some information about
+  post-impact image changes beyond what the IMU gives. But most of the proprioceptive gain is
+  IMU ego-motion, and C's extra gain is about a fifth of B's.
+- **D no better than C: effectively yes.** Future joint angles add 0.1% NLL (0.4% MSE near
+  strikes). That is statistically distinguishable from zero only because of the huge number of bins,
+  and not consistent in every environment. By the brief's rule, **the upcoming motion is being
+  largely ignored, and the conditioning should be investigated before any world-model claim.**
+
+  Candidate reasons, all untested:
+  - The FiLM vector is global (one γ, β per channel for all 5 output frames, with no per-frame or
+    spatial modulation), so it cannot easily express *when* in the 50 ms the impact happens.
+  - The future angles are largely predictable from the past angles and velocities at 10–50 ms.
+  - Joint angles at 100 Hz with ~10 ms jitter are coarse relative to a 10 ms impact.
+
+### What I could not verify
+- Footstrike times come from the IMU (no contact sensors); validated only against joint-kinematic
+  touchdowns (recall 0.92, precision 0.91 on one sequence).
+- The event clock cannot be checked against a hardware IMU (the aedat4 IMU stream is empty).
+- The test set covers 4 environments. Environment-level variation (e.g. home2 vs classroom) is as
+  large as the effects of interest for C vs B.
+- I did not tune any hyperparameters. All runs use the first configuration that trained stably
+  in the smoke test.
+
+### Changes made during analysis (no change to the experimental design)
+- The first version of the bootstrap weighted windows equally while the point estimate weighted
+  bins equally, giving CIs that sometimes excluded their own estimate. Fixed: the bootstrap now
+  resamples windows and weights bins equally.
+- Because raw error near strikes is confounded with event density, I added (a) error relative
+  to the mean-of-inputs baseline and (b) relative (%) contrasts.
+
+### Recommendation
+Phase 4 is positive for "proprioception helps event prediction" (B, C ≫ A with a clean E control).
+It is only weakly positive for "joint state helps specifically at footstrikes". It is negative
+for D (future joint angles are not used). Before any Phase 5 item, I would first fix the conditioning
+for D: per-output-frame FiLM, or spatial/temporal cross-attention to the proprio sequence. Then
+rerun C and D (6 runs, ~7 GPU-hours). That is a design change, so I have not started it. I also
+have not started Phase 5.
