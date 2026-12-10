@@ -128,20 +128,32 @@ def main():
     print(f"params total {n_par / 1e6:.2f}M, FiLM {n_film / 1e6:.3f}M ({100 * n_film / n_par:.1f}%)")
     bs, steps = cfg["batch"], cfg["steps"]
 
-    if not a.eval_only:
-        g = torch.Generator().manual_seed(a.seed)
-        dl = DataLoader(train_ds, batch_size=bs, sampler=RandomSampler(train_ds, True, steps * bs, generator=g),
-                        num_workers=cfg.get("workers", 8), pin_memory=True, drop_last=True,
-                        persistent_workers=True, prefetch_factor=4)
+    if not a.eval_only and not (run / "model.pt").exists():
         opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=cfg.get("wd", 0.05))
         warm = cfg.get("warmup", 500)
         sched = torch.optim.lr_scheduler.LambdaLR(
             opt, lambda s: min(1, (s + 1) / warm) * 0.5 * (1 + math.cos(math.pi * min(1.0, s / steps))))
-        log = open(run / "log.csv", "w")
-        log.write("step,loss,lr,sec\n")
+        start = 0
+        ck = run / "ckpt.pt"
+        if ck.exists():  # resume after preemption
+            st = torch.load(ck, map_location=dev)
+            model.load_state_dict(st["model"])
+            opt.load_state_dict(st["opt"])
+            sched.load_state_dict(st["sched"])
+            start = st["step"]
+            print("resumed at step", start)
+        # sampler stream depends only on (seed, resume step) -> reproducible without preemption
+        g = torch.Generator().manual_seed(a.seed * 1_000_003 + start)
+        dl = DataLoader(train_ds, batch_size=bs,
+                        sampler=RandomSampler(train_ds, True, (steps - start) * bs, generator=g),
+                        num_workers=cfg.get("workers", 8), pin_memory=True, drop_last=True,
+                        persistent_workers=True, prefetch_factor=4)
+        log = open(run / "log.csv", "a")
+        if start == 0:
+            log.write("step,loss,lr,sec\n")
         model.train()
         t0, run_loss = time.time(), 0.0
-        for step, bt in enumerate(dl):
+        for step, bt in enumerate(dl, start=start):
             x = torch.log1p(bt["x"].to(dev, non_blocking=True).float())
             y = bt["y"].to(dev, non_blocking=True).float()
             c = bt["c"].to(dev, non_blocking=True)
@@ -161,7 +173,11 @@ def main():
                 if (step + 1) % 1000 == 0:
                     print(f"step {step + 1} loss {run_loss / 100:.5f} {time.time() - t0:.0f}s", flush=True)
                 run_loss = 0.0
+            if (step + 1) % 2000 == 0 and step + 1 < steps:
+                torch.save({"model": model.state_dict(), "opt": opt.state_dict(),
+                            "sched": sched.state_dict(), "step": step + 1}, ck)
         torch.save(model.state_dict(), run / "model.pt")
+        ck.unlink(missing_ok=True)
     else:
         model.load_state_dict(torch.load(run / "model.pt", map_location=dev))
 
