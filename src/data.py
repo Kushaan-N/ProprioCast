@@ -2,7 +2,7 @@
 
 A window starting at bin s uses bins s..s+9 as input (100 ms) and s+10..s+14 as target (50 ms).
 Conditioning variants (cond=...):
-  none   : zeros (run A; same architecture, FiLM sees a constant)
+  none   : zeros of C's width (run A; identical architecture/params, FiLM sees a constant)
   imu    : past IMU (10 bins x 4 samples x 6)                               (run B)
   imu_jt : past IMU + past joint angles and velocities (10 x 24)            (run C)
   future : imu_jt + joint ANGLES ONLY for the 5 target bins (5 x 12)        (run D)
@@ -21,7 +21,7 @@ from torch.utils.data import Dataset
 
 IN_BINS, OUT_BINS = 10, 5
 WIN = IN_BINS + OUT_BINS
-COND_DIMS = {"none": 1, "imu": IN_BINS * 24, "imu_jt": IN_BINS * 48, "shuf": IN_BINS * 48,
+COND_DIMS = {"none": IN_BINS * 48, "imu": IN_BINS * 24, "imu_jt": IN_BINS * 48, "shuf": IN_BINS * 48,
              "future": IN_BINS * 48 + OUT_BINS * 12}
 
 
@@ -97,7 +97,7 @@ class EventWindows(Dataset):
         s = self.seqs[si]
         c = self.cond
         if c == "none":
-            return np.zeros(1, np.float32)
+            return np.zeros(COND_DIMS["none"], np.float32)  # same width as C/E: identical params
         if c == "shuf":
             st = self.partner[i]
         imu, jt = self._past(s, st)
