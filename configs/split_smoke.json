@@ -1,0 +1,1 @@
+{"train":["mocap2_well-lit_trot"],"val":["mocap2_well-lit_trot"],"test":["mocap2_well-lit_trot"],"note":"SMOKE TEST ONLY: same sequence in every split"}
