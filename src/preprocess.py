@@ -97,7 +97,12 @@ def build(seq_dir):
         print("cached", name)
         return
     out.mkdir(parents=True, exist_ok=True)
-    ev, imu, jt = load_events(seq_dir), load_imu(seq_dir), load_joints(seq_dir)
+    try:  # atomic lock: concurrent array tasks must not build the same sequence
+        (out / ".lock").mkdir()
+    except FileExistsError:
+        print("locked (another task is building)", name)
+        return
+    ev, imu, jt =load_events(seq_dir), load_imu(seq_dir), load_joints(seq_dir)
     # common span; leave 100 ms margin so velocity / hold are well-defined
     t0 = max(ev["t"][0], imu["t"][0], jt["t"][0]) + 100_000
     t1 = min(ev["t"][-1], imu["t"][-1], jt["t"][-1]) - 100_000
