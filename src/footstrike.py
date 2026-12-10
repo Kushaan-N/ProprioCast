@@ -37,7 +37,7 @@ def vertical_accel(t_us, acc, fs=400.0, lp_hz=0.5):
     return tg, av - np.median(av)
 
 
-def detect_footstrikes(t_us, acc, fs=400.0, min_gap_s=0.12, k_mad=4.0, hp_hz=2.0):
+def detect_footstrikes(t_us, acc, fs=400.0, min_gap_s=0.12, k_mad=2.0, hp_hz=2.0):
     """Peaks of high-passed vertical accel. Returns (strike_times_us, tg, a_vert_hp)."""
     tg, av = vertical_accel(t_us, acc, fs)
     b, a = butter(2, hp_hz / (fs / 2), "high")
@@ -46,6 +46,27 @@ def detect_footstrikes(t_us, acc, fs=400.0, min_gap_s=0.12, k_mad=4.0, hp_hz=2.0
     pk, _ = find_peaks(avh, distance=int(min_gap_s * fs), prominence=k_mad * 1.4826 * mad,
                        height=k_mad * 1.4826 * mad)
     return tg[pk], tg, avh
+
+
+def joint_impact_lag_ms(strikes_us, t_us, q, half_ms=100):
+    """Strike-triggered average of |joint accel| (2nd difference of encoder angles).
+
+    Returns (lag of |accel| peak in [-50,50] ms, lag of |vel| peak) relative to IMU strikes.
+    A peak near 0 means the encoder sees the impact when the IMU does (clock sanity check).
+    """
+    q = q.astype(float)
+    dt = np.diff(t_us) / 1e6
+    v = np.diff(q, axis=0) / dt[:, None]
+    tv = (t_us[1:] + t_us[:-1]) / 2
+    a = np.diff(v, axis=0) / (np.diff(tv) / 1e6)[:, None]
+    ta = (tv[1:] + tv[:-1]) / 2
+    grid = np.arange(-half_ms, half_ms + 1) * 1000
+    s = np.asarray(strikes_us)
+    s = s[(s > t_us[0] + 2e5) & (s < t_us[-1] - 2e5)]
+    A = np.array([np.interp(si + grid, ta, np.abs(a).sum(1)) for si in s]).mean(0)
+    V = np.array([np.interp(si + grid, tv, np.abs(v).sum(1)) for si in s]).mean(0)
+    w = slice(half_ms - 50, half_ms + 51)
+    return float(grid[w][np.argmax(A[w])] / 1e3), float(grid[w][np.argmax(V[w])] / 1e3)
 
 
 def leg_fk_sagittal(q):
