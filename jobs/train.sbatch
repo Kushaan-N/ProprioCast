@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=proprio-train
 #SBATCH --output=/scratch4/workspace/knaskar_umass_edu-proprio/logs/%x-%j.out
-#SBATCH --time=04:00:00
+#SBATCH --time=08:00:00
 #SBATCH --partition=gpu,gpu-preempt
 #SBATCH --requeue
 #SBATCH --gres=gpu:1
