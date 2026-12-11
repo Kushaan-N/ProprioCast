@@ -29,7 +29,8 @@ OUT = Path(__file__).resolve().parents[1] / "results" / "phase4"
 NEAR = (0.0, 0.03)
 DT_EDGES = np.arange(-0.155, 0.16, 0.01)
 COLORS = {"A": "k", "B": "tab:blue", "C": "tab:red", "D": "tab:purple", "E": "tab:gray",
-          "last": "tab:olive", "mean": "tab:brown"}
+          "last": "tab:olive", "mean": "tab:brown", "geo_causal": "tab:green", "geo_oracle": "tab:cyan"}
+BASELINES = ("last", "mean", "geo_causal", "geo_oracle")
 
 
 def load(run_dir):
@@ -71,6 +72,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", nargs="*", default=["A", "B", "C", "D", "E"])
     ap.add_argument("--baselines", nargs="*", default=["last", "mean"])
+    ap.add_argument("--suffix", default="", help="run-name suffix, e.g. 2 for A2..E2 (labels stay A..E)")
     ap.add_argument("--tag", default="split")
     ap.add_argument("--out", default=str(OUT))
     a = ap.parse_args()
@@ -79,7 +81,7 @@ def main():
 
     data = {}  # name -> list of per-seed dfs
     for r in a.runs:
-        ds = sorted(RUNS.glob(f"{r}_s*"))
+        ds = sorted(RUNS.glob(f"{r}{a.suffix}_s*"))
         ds = [d for d in ds if (d / "eval_test.npz").exists()]
         if ds:
             data[r] = [load(d)[0] for d in ds]
@@ -122,7 +124,9 @@ def main():
 
     base = data[next(iter(data))][0][["win", "h", "dt", "near", "gait", "seq"]].copy()
     contrasts = []
-    pairs = [("B", "A"), ("C", "B"), ("C", "A"), ("D", "C"), ("E", "A"), ("C", "E"), ("A", "last"), ("A", "mean")]
+    pairs = [("B", "A"), ("C", "B"), ("C", "A"), ("D", "C"), ("E", "A"), ("C", "E"), ("A", "last"), ("A", "mean"),
+             ("A", "geo_causal"), ("B", "geo_causal"), ("C", "geo_causal"), ("geo_causal", "mean"),
+             ("geo_oracle", "geo_causal")]
     for x, y in pairs:
         if x not in data or y not in data:
             continue
@@ -158,17 +162,17 @@ def main():
             ys = np.array(ys)
             curves[(metric, name)] = ys
             m = np.nanmean(ys, 0)
-            if name in ("last", "mean"):  # baselines are far off-scale; shown via the ratio panel
+            if name in ("last", "mean"):  # far off-scale; shown via the ratio panel
                 continue
             axs[0].plot(centers, m, color=COLORS.get(name), label=f"{name} (n={len(dfs)})",
-                        ls="--" if name in ("last", "mean") else "-")
+                        ls="--" if name in BASELINES else "-")
             if len(dfs) > 1:
                 sd = np.nanstd(ys, 0, ddof=1)
                 axs[0].fill_between(centers, m - sd, m + sd, color=COLORS.get(name), alpha=0.2)
         ref = curves.get((metric, "A"))
         if ref is not None:
             for name in data:
-                if name in ("A", "last", "mean") or (metric, name) not in curves:
+                if name in ("A",) + BASELINES or (metric, name) not in curves:
                     continue
                 ys = curves[(metric, name)]
                 k = min(len(ys), len(ref))
