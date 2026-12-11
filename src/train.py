@@ -26,7 +26,7 @@ import yaml
 from torch.utils.data import DataLoader, RandomSampler
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from data import EventWindows, Seq, compute_norm, cond_dim, load_norm, save_norm  # noqa: E402
+from data import TOK_F, WIN, EventWindows, Seq, compute_norm, cond_dim, load_norm, save_norm  # noqa: E402
 from model import SimVPFiLM, count_params  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,7 +93,10 @@ def best_tau(ev):
 
 
 def make_model(cfg):
-    return SimVPFiLM(cond_dim(cfg["cond"]), **cfg.get("model", {}))
+    kw = dict(cfg.get("model", {}))
+    if cfg.get("cond_format", "flat") == "tokens":
+        kw["cond_tokens"] = (WIN, TOK_F)
+    return SimVPFiLM(cond_dim(cfg["cond"]), **kw)
 
 
 def main():
@@ -121,14 +124,19 @@ def main():
 
     norm = get_norm(split, CACHE / f"norm_{Path(cfg['split']).stem}.json")
     save_norm(norm, run / "norm.json")
-    train_ds = EventWindows(CACHE, split["train"], norm, cfg["cond"], stride=1, seed=a.seed)
+    train_ds = EventWindows(CACHE, split["train"], norm, cfg["cond"], stride=1, seed=a.seed,
+                            cond_format=cfg.get("cond_format", "flat"))
     val_ds = EventWindows(CACHE, split["val"], norm, cfg["cond"], stride=5, seed=1000,
-                          max_windows=cfg.get("max_val_windows", 4000))
-    test_ds = EventWindows(CACHE, split["test"], norm, cfg["cond"], stride=5, seed=2000)
+                          max_windows=cfg.get("max_val_windows", 4000),
+                          cond_format=cfg.get("cond_format", "flat"))
+    test_ds = EventWindows(CACHE, split["test"], norm, cfg["cond"], stride=5, seed=2000,
+                           cond_format=cfg.get("cond_format", "flat"))
     print(f"windows train {len(train_ds)} val {len(val_ds)} test {len(test_ds)}")
 
     model = make_model(cfg).to(dev)
-    n_par, n_film = count_params(model), count_params(model.film)
+    n_par = count_params(model)
+    n_film = count_params(model.film) + sum(count_params(m) for m in (getattr(model, "cenc", None),
+                                                                    getattr(model, "xattn", None)) if m is not None)
     print(f"params total {n_par / 1e6:.2f}M, FiLM {n_film / 1e6:.3f}M ({100 * n_film / n_par:.1f}%)")
     bs, steps = cfg["batch"], cfg["steps"]
 
