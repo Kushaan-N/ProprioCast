@@ -39,3 +39,14 @@ for r in A B C D E; do for s in 0 1 2; do sbatch jobs/train.sbatch configs/runs/
 python src/baselines.py                         # (GPU job or CPU)
 python scripts/analyze.py                       # Phase 4 tables + figures
 ```
+
+## Phase 5 additions
+
+- Conditioning v2 (token encoder + cross-attention): `configs/runs/{A..E}2.yaml` (`cond_format: tokens`).
+- Large backbone: `configs/runs/{A..E}L.yaml`; run on Modal with
+  `modal run modal_app.py --runs AL:0,BL:0 --gpu A100-40GB`, then `bash jobs/modal_fetch.sh AL_s0 BL_s0`.
+  The Modal volume `proprio-cache` must hold the 40 split sequences and `norm_split.json` (see `modal_app.py`).
+- Analyses: `scripts/analyze.py --suffix 2|L --out results/phase5/v2|large`, `scripts/analyze_per_env.py [suffix]`,
+  `scripts/surprise_analysis.py --pair D C --suffix ""|2|L`, `scripts/future_predictability.py`,
+  `scripts/footstrike_events.py`, `src/geo_baseline.py` (GPU), `src/touchdown_detector.py [--causal] --steps N` (GPU).
+- Literature review: `reports/Proprioceptive event prediction novelty.md`.
