@@ -8,7 +8,10 @@ which skips most of the archive's bytes.
 Google Drive returns a "Quota exceeded" HTML page when the owner's download quota is
 exhausted; we then sleep and retry (quota resets within ~24 h).
 
-usage: python scripts/download_cear.py configs/cear_manifest.csv OUT_DIR [--only name1,name2]
+With --depth-every N, instead extract every N-th RealSense depth frame registered to the event camera
+(depth/*_depth_event.png, ~30 Hz) into OUT_DIR/<seq>/depth_event/ (small range reads, marker .depth_done).
+
+usage: python scripts/download_cear.py configs/cear_manifest.csv OUT_DIR [--only name1,name2] [--depth-every N]
 """
 import argparse
 import csv
@@ -83,6 +86,30 @@ class HttpRangeFile(io.RawIOBase):
         return n
 
 
+def fetch_depth(name, fid, out_dir, session, every):
+    global CHUNK
+    CHUNK = 256 << 10  # one small range request per depth frame instead of a 32 MB read-ahead
+    dst = out_dir / name / "depth_event"
+    if (out_dir / name / ".depth_done").exists():
+        return "skip"
+    f = io.BufferedReader(HttpRangeFile(URL.format(id=fid), session), buffer_size=1 << 18)
+    zf = zipfile.ZipFile(f)
+    deps = sorted((i for i in zf.infolist() if i.filename.endswith("_depth_event.png")),
+                  key=lambda i: i.filename)[::every]
+    dst.mkdir(parents=True, exist_ok=True)
+    for k, m in enumerate(deps):
+        target = dst / Path(m.filename).name
+        if target.exists() and target.stat().st_size == m.file_size:
+            continue
+        with zf.open(m) as src:
+            data = src.read()
+        target.write_bytes(data)
+        if k % 500 == 0:
+            print(f"  {name}: depth {k}/{len(deps)}", flush=True)
+    (out_dir / name / ".depth_done").write_text(f"every {every}, {len(deps)} frames")
+    return "ok"
+
+
 def fetch_sequence(name, fid, out_dir, session):
     dst = out_dir / name
     if (dst / ".done").exists():
@@ -128,6 +155,7 @@ def main():
     ap.add_argument("--only", default="")
     ap.add_argument("--max-hours", type=float, default=46)
     ap.add_argument("--retry-min", type=float, default=20)
+    ap.add_argument("--depth-every", type=int, default=0)
     a = ap.parse_args()
     out = Path(a.out)
     rows = list(csv.DictReader(open(a.manifest)))
@@ -137,12 +165,14 @@ def main():
     rows = ordered(rows)
     t_end = time.time() + a.max_hours * 3600
     s = requests.Session()
-    pending = [r for r in rows if not (out / r["name"] / ".done").exists()]
+    marker = ".depth_done" if a.depth_every else ".done"
+    pending = [r for r in rows if not (out / r["name"] / marker).exists()]
     while pending and time.time() < t_end:
         blocked = []
         for r in pending:
             try:
-                st = fetch_sequence(r["name"], r["drive_id"], out, s)
+                st = (fetch_depth(r["name"], r["drive_id"], out, s, a.depth_every) if a.depth_every
+                      else fetch_sequence(r["name"], r["drive_id"], out, s))
                 print(time.strftime("%H:%M:%S"), r["name"], st, flush=True)
             except QuotaError as e:
                 print(time.strftime("%H:%M:%S"), r["name"], "QUOTA", str(e)[:80].replace("\n", " "), flush=True)
