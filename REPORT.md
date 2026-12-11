@@ -303,3 +303,138 @@ GitHub README (`JeasonCaoSJTU/202510upinlbs-M-SEVIQ`) points only to a Quark Pan
 a Quark account and client for large files. It cannot be downloaded from the cluster. Per the
 paper: ROS bags, 2× Prophesee EVK4 (1280×720), D435i IMU, Go2 low_state with 12 joint angles,
 software time sync only, no contact or torque fields mentioned.
+
+### 5d. Conditioning v2: token encoder + cross-attention (runs A2–E2)
+
+Code: `src/model.py` (`CondEncoder`, `CrossAttn`), `src/data.py` (`cond_format: tokens`); configs `configs/runs/{A..E}2.yaml`.
+- Proprioception becomes 15 per-bin tokens (10 past, 5 future slots; zeros where a run gets nothing), each with
+  a learned time embedding, encoded by a 2-layer transformer.
+- FiLM is driven by the pooled token, and cross-attention after every translator block lets each spatial
+  position read the tokens.
+- All five runs have identical parameters (3.82 M, of which 0.90 M conditioning). Unit test: the tokens carry
+  exactly the v1 values. Everything else is unchanged; 3 seeds each.
+- Outputs: `results/phase5/v2/`, `results/phase5/surprise_D2_vs_C2.*`.
+
+| test NLL (3 seeds) | v1 | v2 |
+|---|---|---|
+| A | 0.3675 | 0.3680 |
+| B | 0.3508 | 0.3516 |
+| C | 0.3479 | 0.3478 |
+| D | 0.3476 | 0.3485 |
+| E | 0.3682 | 0.3680 |
+
+**The architecture was not the bottleneck.**
+- A, B, C and E are unchanged, and C2 vs B2 is slightly more concentrated after strikes (NLL 1.4% near vs
+  1.0% else).
+- D2 is slightly *worse* than C2 overall (−0.2% NLL, CI excludes 0). Its gain over C2 rises monotonically
+  with future-joint surprise (5f), reaching +1.25% MSE (CI 0.4–2.1%) in the top-surprise windows just after
+  strikes.
+- E2 = A2.
+
+### 5e. Stronger backbone: full-size SimVP-gSTA (runs AL–EL, on Modal)
+
+- OpenSTL's default SimVP-gSTA size: hid_S 64, hid_T 512, 8 translator blocks, mlp_ratio 8. That is 47.4 M
+  parameters vs 3.1 M, with v1 FiLM conditioning (0.58 M, 1.2%).
+- Same data, steps and seeds. Run on Modal A100s (`modal_app.py`, unchanged `src/train.py`; a Modal smoke
+  run reproduced the cluster result for the same seed, test NLL 0.5220 vs 0.5226). About $50 for 15 runs.
+- Outputs: `results/phase5/large/`, `results/phase5/surprise_DL_vs_CL.*`, `results/phase5/per_env_contrasts_L.csv`.
+
+| test (3 seeds) | NLL near | NLL else | NLL all | MSE near | MSE else |
+|---|---|---|---|---|---|
+| AL | 0.4172 | 0.3431 | 0.3520 ± 0.0006 | 0.554 | 0.395 |
+| BL | 0.3962 | 0.3276 | 0.3357 ± 0.0003 | 0.483 | 0.346 |
+| CL | 0.3912 | 0.3255 | 0.3333 ± 0.0001 | 0.463 | 0.340 |
+| DL | 0.3902 | 0.3250 | 0.3328 ± 0.0006 | 0.458 | 0.338 |
+| EL | 0.4177 | 0.3437 | 0.3525 ± 0.0006 | 0.555 | 0.398 |
+
+Relative contrasts (95% window-bootstrap CI):
+
+| | NLL near | NLL else | MSE near | MSE else | seeds | environments |
+|---|---|---|---|---|---|---|
+| BL vs AL | 5.1% | 4.5% | 12.9% | 12.4% | 3/3 | 4/4 |
+| CL vs BL | **1.25%** [1.07, 1.44] | 0.62% [0.56, 0.68] | **4.2%** [3.4, 5.0] | 1.7% [1.4, 2.0] | 3/3 | 4/4 (near > else in 3/4) |
+| DL vs CL | 0.25% [0.20, 0.31] | 0.15% [0.13, 0.18] | 1.0% [0.7, 1.2] | 0.7% [0.6, 0.8] | near: 3/3 | 4/4 |
+| EL vs AL | −0.10% | −0.18% | −0.2% | −0.6% | | |
+
+Findings:
+1. **Proprioception is worth more than 15× the parameters.** The small B (0.3508) beats the large
+   events-only AL (0.3520). The IMU gain does not shrink with backbone size (≈5% NLL, ≈13% MSE at both sizes),
+   so it is not compensating for a weak event model.
+2. **The footstrike-specific joint-state effect gets stronger with the big backbone.** Near strikes vs
+   elsewhere: NLL 1.25% vs 0.62%, MSE 4.2% vs 1.7%; the difference-in-differences CI excludes 0. It is
+   consistent over seeds and present in 3 of 4 environments (home2 shows none, as before).
+3. **Future joint angles now help, modestly and where expected.** DL beats CL in all 4 environments.
+   Surprise analysis (5f): +0.10% NLL in the most predictable half vs +0.25% in the top 10%. In
+   top-surprise windows just after strikes: NLL +0.61% [0.34, 0.89], MSE +2.3% [1.4, 3.2]. Gait-switch
+   windows: MSE +1.4% [0.4, 2.5]. The small backbone could not use this information under either
+   conditioning; the larger one can.
+4. **The E control falls back to A** at the large size too.
+
+### 5f. Run D as a function of future-joint "surprise"
+
+`scripts/surprise_analysis.py`. Surprise for each test bin is the residual norm of the ridge predictor
+(past proprio → joint angles of that target bin), split into deciles. Positive values mean D is better.
+
+| NLL gain of D over C | bottom 50% surprise | top 10% | top 10% & 0–30 ms after strike |
+|---|---|---|---|
+| small, v1 FiLM (D vs C) | +0.03% | +0.10% | +0.09% (CI −0.16, 0.33) |
+| small, v2 tokens (D2 vs C2) | −0.27% | +0.01% | +0.29% (CI −0.02, 0.62) |
+| large, v1 FiLM (DL vs CL) | +0.10% | +0.25% | **+0.61% (CI 0.34, 0.89)** |
+
+In every configuration the gain rises with surprise; only the large backbone turns it clearly positive. This
+matches the 2026 driving and egocentric world-model results (see the literature review): action/future
+conditioning pays off only where history does not determine the future.
+
+### 5g. The footstrike signature in the event stream, and a timing check that does not use footstrikes
+
+`scripts/footstrike_events.py` → `results/phase5/footstrike_{sync_gyro,response,event_detection}.csv`,
+`figs/footstrike_triggered_event_rate.png`.
+- **Event↔IMU timing from rotation alone.** Cross-correlating 1 ms event rate with gyro angular speed gives
+  a lag in well-lit sequences of **median 1.9 ms (IQR 0.9–3.5, n = 26, r = 0.86), within-sequence SD 1.4 ms**.
+  This independently confirms the +2.5 ms footstrike latency of Phase 0, so the latency claim now has an
+  error bar of about ±2 ms.
+- **Low light slows the sensor.** HDR and dark sequences show 20–35 ms lags (r ≈ 0.5, block SD 9–13 ms).
+  That is consistent with event-pixel latency growing at low illumination, but treat it as tentative.
+- **The "footstrike response" is mostly pre-impact.** In well-lit scenes the event rate rises from about
+  −25 ms and peaks at +2 ms (1.5× baseline). In bound and pronk it peaks 5–11 ms *before* the IMU impact.
+  Most of the extra events come from body motion during the descent, plus a sharper impact component. This
+  explains why joint velocities, which peak 17–24 ms before impact, add information. Kinematic-touchdown
+  triggers give a broad response because the anterior-extreme touchdown proxy is imprecise.
+
+### 5h. Detecting touchdown from events alone
+
+| test F1 (±20 ms) | vs IMU strikes: all | well-lit | HDR | vs kinematic touchdowns (IMU-free) |
+|---|---|---|---|---|
+| event-rate threshold (`footstrike_events.py`) | 0.32 | 0.40 | 0.19 | 0.26 |
+| CNN on 5 event maps, offline (`src/touchdown_detector.py`) | 0.55 | 0.61 | 0.46 | 0.45 |
+| CNN, causal (bins t−4..t) | 0.55 | 0.60 | 0.47 | 0.44 |
+
+The CNN is trained on train sequences with IMU-strike labels, its threshold is chosen on val, and it is
+scored on test. It also transfers to blinking-light sequences (F1 0.56–0.58) and backflips (0.41–0.46). Training 3×
+longer did not help (`*_12k.csv`). Events carry a real but limited touchdown signal: useful as a cue, not as
+a contact sensor.
+
+### 5c (update). M-SEVIQ
+Still blocked (Quark Pan only).
+
+## Overall conclusion (updated 2026-12-11)
+
+Against the brief's interpretation rules, with the stronger backbone:
+
+| rule | outcome |
+|---|---|
+| B better than A | **Yes**, robustly: ≈5% NLL / 13% MSE at both model sizes, and worth more than a 15× larger events-only model |
+| C better than B near footstrikes | **Yes**: 2× larger gain in the 30 ms after strikes (CI excludes 0), consistent over seeds, 3/4 environments |
+| D better than C | **Weakly yes with the large backbone**, concentrated in surprising windows after strikes. No with the small backbone, under either conditioning design |
+| E falls back to A | **Yes** in every configuration |
+
+Main caveats:
+- There are only 4 test environments, and home2 never shows the footstrike-specific effect.
+- Footstrikes come from the IMU (validated only against joint kinematics).
+- D's future input is recorded joint angles, a hindsight proxy for planned motion (CEAR logs no commands).
+- Effects beyond the IMU are small in absolute terms.
+
+The literature review (`reports/Proprioceptive event prediction novelty.md`) found no prior work that predicts
+event output from the carrying robot's body state. It ranks follow-ups; the next two worth doing are the
+efference-copy residual for detecting independently moving objects, and a rotation + translation + depth
+geometric baseline.
