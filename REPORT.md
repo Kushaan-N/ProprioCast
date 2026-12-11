@@ -414,6 +414,50 @@ scored on test. It also transfers to blinking-light sequences (F1 0.56–0.58) a
 longer did not help (`*_12k.csv`). Events carry a real but limited touchdown signal: useful as a cue, not as
 a contact sensor.
 
+### 5i. The predictor as an efference copy: detecting moving objects from its residual
+
+CEAR has no labelled independently moving objects, so `src/imo_residual.py` inserts synthetic ones. The test set
+is 6000 windows: 3000 whose target bins include the 30 ms after a footstrike and 3000 that do not. Half the
+windows get a disc (radius 2–6 px, speed 0.3–2 px/ms, 1–2 events per edge crossing). The disc is static, so it
+produces no events, until the first target bin, and then starts moving. Its events are added to the observed
+targets, and every predictor sees the same objects.
+
+The score is the per-pixel Poisson deviance of the observed counts under each predictor's rate. Window AUROC
+uses the sum of the 200 largest deviances; pixel AP is the AP of deviance against object pixels, averaged over
+windows that contain an object. Each model is seed 0. Results are in `results/phase5/imo_residual.csv`.
+
+| residual from | AUROC all [95% CI] | AUROC near strike | AUROC elsewhere | pixel AP all | near | elsewhere |
+|---|---|---|---|---|---|---|
+| mean of input bins | 0.525 [0.511, 0.539] | 0.512 | 0.543 | 0.158 | 0.114 | 0.202 |
+| geo_causal (IMU rotation warp) | 0.570 [0.556, 0.585] | 0.550 | 0.595 | 0.227 | 0.184 | 0.270 |
+| A (events only) | 0.684 [0.671, 0.697] | 0.665 | 0.706 | 0.345 | 0.309 | 0.381 |
+| B (+IMU) | 0.712 [0.699, 0.726] | 0.684 | 0.741 | 0.376 | 0.341 | 0.411 |
+| C (+joints) | 0.717 [0.704, 0.729] | 0.695 | 0.740 | 0.383 | 0.349 | 0.417 |
+| D (+future joints) | 0.717 [0.704, 0.730] | 0.693 | 0.743 | 0.385 | 0.351 | 0.418 |
+| E (shuffled) | 0.683 [0.668, 0.695] | 0.662 | 0.706 | 0.343 | 0.308 | 0.379 |
+| AL | 0.718 [0.706, 0.732] | 0.695 | 0.745 | 0.385 | 0.348 | 0.423 |
+| BL | 0.750 [0.737, 0.762] | 0.720 | 0.782 | 0.429 | 0.392 | 0.465 |
+| CL | **0.755** [0.742, 0.767] | 0.729 | 0.783 | **0.437** | 0.404 | 0.471 |
+| DL | 0.754 [0.743, 0.767] | 0.728 | 0.782 | 0.437 | 0.404 | 0.470 |
+| EL | 0.717 [0.704, 0.731] | 0.695 | 0.741 | 0.384 | 0.348 | 0.421 |
+
+- **The residual works as an IMO detector,** and every learned predictor beats the geometric warp by a wide
+  margin.
+- **Proprioception helps at both sizes:**
+  - Small models, A→C: AUROC +0.033, pixel AP +11%.
+  - Large models, AL→CL: AUROC +0.037, pixel AP +13.5%.
+  - The shuffled controls (E, EL) match their events-only counterparts, so the gain comes from time-aligned body
+    signals.
+  - Small C matches AL, which is 15× larger.
+- **Most of the gain is from the IMU.** Joints add +0.005 AUROC, within noise, and future joints add nothing.
+- **Not footstrike-specific.** Detection is harder after strikes for every predictor, and the AUROC gain from
+  proprioception is similar in both regions. The relative pixel-AP gain is slightly larger near strikes
+  (AL→CL +16% vs +11%).
+- **Caveats:**
+  - The objects are synthetic and start moving exactly at the prediction boundary.
+  - Each model has one seed.
+  - CIs are per predictor, not paired.
+
 ### 5c (update). M-SEVIQ
 Still blocked (Quark Pan only).
 
