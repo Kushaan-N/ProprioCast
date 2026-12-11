@@ -104,7 +104,7 @@ def main():
     ap.add_argument("--causal", action="store_true", help="use bins t-4..t only (online detector)")
     a = ap.parse_args()
     off = (-4, 1) if a.causal else (-2, 3)
-    tag = "touchdown_cnn" + ("_causal" if a.causal else "")
+    tag = "touchdown_cnn" + ("_causal" if a.causal else "") + f"_{a.steps // 1000}k"
     torch.manual_seed(0)
     rng = np.random.default_rng(0)
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -147,7 +147,7 @@ def main():
     groups["backflip (excluded)"] = [n for n in split["excluded"] if parse_name(n)["gait"] == "backflip"]
     seqs = {n: Seq(n) for g in groups.values() for n in g}
     scores = {n: score_seq(net, s, off, dev) for n, s in seqs.items()}
-    thrs = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+    thrs = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7]
     vf1 = [evaluate([seqs[n] for n in groups["val"]], scores, t, kin_off)["imu"]["f1"] for t in thrs]
     thr = thrs[int(np.argmax(vf1))]
     print("val F1 by threshold", dict(zip(thrs, np.round(vf1, 3))), "->", thr)
