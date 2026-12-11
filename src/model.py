@@ -244,9 +244,46 @@ class FiLMNet(nn.Module):
         return res
 
 
+class CondEncoder(nn.Module):
+    """Per-bin proprio tokens (B, T, F) -> contextualised tokens (B, T, d) + pooled vector (B, d)."""
+
+    def __init__(self, n_tok, feat, d=128, layers=2, heads=4):
+        super().__init__()
+        self.inp = nn.Linear(feat, d)
+        self.pos = nn.Parameter(torch.randn(1, n_tok, d) * 0.02)  # learned time embedding (bin index)
+        layer = nn.TransformerEncoderLayer(d, heads, 2 * d, dropout=0.0, batch_first=True, norm_first=True)
+        self.tf = nn.TransformerEncoder(layer, layers)
+        self.norm = nn.LayerNorm(d)
+
+    def forward(self, c):
+        t = self.norm(self.tf(self.inp(c) + self.pos))
+        return t, t.mean(1)
+
+
+class CrossAttn(nn.Module):
+    """Every latent position attends to the proprio tokens; zero-init output (starts as identity)."""
+
+    def __init__(self, ch, d=128, heads=4):
+        super().__init__()
+        self.q = nn.Sequential(nn.GroupNorm(1, ch), nn.Conv2d(ch, d, 1))
+        self.attn = nn.MultiheadAttention(d, heads, batch_first=True)
+        self.out = nn.Conv2d(d, ch, 1)
+        nn.init.zeros_(self.out.weight)
+        nn.init.zeros_(self.out.bias)
+
+    def forward(self, z, tok):
+        B, _, H, W = z.shape
+        q = self.q(z).flatten(2).transpose(1, 2)  # (B, HW, d)
+        a, _ = self.attn(q, tok, tok, need_weights=False)
+        return z + self.out(a.transpose(1, 2).reshape(B, -1, H, W))
+
+
 class SimVPFiLM(nn.Module):
     def __init__(self, cond_dim, T_in=10, T_out=5, C=2, H=120, W=160, hid_S=32, hid_T=256, N_S=4,
-                 N_T=6, mlp_ratio=8.0, drop_path=0.1, film_hidden=128, base_log_rate=-2.0):
+                 N_T=6, mlp_ratio=8.0, drop_path=0.1, film_hidden=128, base_log_rate=-2.0,
+                 cond_tokens=None, cond_d=128):
+        """cond_tokens=(n_tok, feat) selects conditioning v2 (token encoder + FiLM from the pooled
+        token + cross-attention after every translator block); None = v1 (FiLM from a flat vector)."""
         super().__init__()
         self.T_in, self.T_out, self.C = T_in, T_out, C
         self.enc = Encoder(C, hid_S, N_S, 3)
@@ -257,18 +294,27 @@ class SimVPFiLM(nn.Module):
         blocks += [MetaBlock(hid_T, hid_T, mlp_ratio, 0.0, dpr[i]) for i in range(1, N_T - 1)]
         blocks += [MetaBlock(hid_T, ch_in, mlp_ratio, 0.0, drop_path)]
         self.blocks = nn.ModuleList(blocks)
+        self.v2 = cond_tokens is not None
+        if self.v2:
+            self.cenc = CondEncoder(*cond_tokens, d=cond_d)
+            self.xattn = nn.ModuleList([CrossAttn(b.out_channels, cond_d) for b in blocks])
+            cond_dim = cond_d
         self.film = FiLMNet(cond_dim, [b.out_channels for b in blocks], film_hidden)
         nn.init.constant_(self.dec.readout.bias, base_log_rate)
 
     def forward(self, x, c):
-        """x: (B,T_in,2,H,W) float (log1p counts); c: (B,cond_dim). Returns log-rate (B,T_out,2,H,W)."""
+        """x: (B,T_in,2,H,W) float (log1p counts); c: (B,cond_dim) or (B,n_tok,feat) for v2. Returns log-rate (B,T_out,2,H,W)."""
         B, T, C, H, W = x.shape
         embed, skip = self.enc(x.reshape(B * T, C, H, W))
         _, C_, H_, W_ = embed.shape
         z = embed.reshape(B, T * C_, H_, W_)
-        for blk, (g, b) in zip(self.blocks, self.film(c)):
+        if self.v2:
+            tok, c = self.cenc(c)
+        for i, (blk, (g, b)) in enumerate(zip(self.blocks, self.film(c))):
             z = blk(z)
             z = z * (1 + g) + b
+            if self.v2:
+                z = self.xattn[i](z, tok)
         y = self.dec(z.reshape(B * T, C_, H_, W_), skip).reshape(B, T, C, H, W)
         return y[:, :self.T_out]
 
