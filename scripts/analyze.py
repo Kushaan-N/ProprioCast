@@ -29,8 +29,9 @@ OUT = Path(__file__).resolve().parents[1] / "results" / "phase4"
 NEAR = (0.0, 0.03)
 DT_EDGES = np.arange(-0.155, 0.16, 0.01)
 COLORS = {"A": "k", "B": "tab:blue", "C": "tab:red", "D": "tab:purple", "E": "tab:gray",
-          "last": "tab:olive", "mean": "tab:brown", "geo_causal": "tab:green", "geo_oracle": "tab:cyan"}
-BASELINES = ("last", "mean", "geo_causal", "geo_oracle")
+          "last": "tab:olive", "mean": "tab:brown", "geo_causal": "tab:green", "geo_oracle": "tab:cyan",
+          "geodepth_causal": "tab:pink", "geodepth_oracle": "tab:purple"}
+BASELINES = ("last", "mean", "geo_causal", "geo_oracle", "geodepth_causal", "geodepth_oracle")
 
 
 def load(run_dir):
@@ -126,7 +127,8 @@ def main():
     contrasts = []
     pairs = [("B", "A"), ("C", "B"), ("C", "A"), ("D", "C"), ("E", "A"), ("C", "E"), ("A", "last"), ("A", "mean"),
              ("A", "geo_causal"), ("B", "geo_causal"), ("C", "geo_causal"), ("geo_causal", "mean"),
-             ("geo_oracle", "geo_causal")]
+             ("geo_oracle", "geo_causal"), ("A", "geodepth_causal"), ("C", "geodepth_causal"),
+             ("geodepth_causal", "geo_causal"), ("geodepth_oracle", "geo_oracle")]
     for x, y in pairs:
         if x not in data or y not in data:
             continue
