@@ -458,6 +458,45 @@ windows that contain an object. Each model is seed 0. Results are in `results/ph
   - Each model has one seed.
   - CIs are per predictor, not paired.
 
+### 5j. Full geometric baseline: rotation + translation + depth
+
+`src/geo_depth.py` extends 5a:
+- **Translation:** camera velocity from leg odometry. Stance feet are the 2 lowest; per-leg foot velocity
+  includes the ω×r term, then is averaged over stance legs and rotated into the event-camera frame. The causal
+  version uses an EMA of past velocity held constant over the horizon; the oracle uses the centred velocity.
+- **Depth:** CEAR's RealSense depth registered to the event camera, every 6th frame, nearest frame to the end of
+  the window (100% of test windows covered).
+- Each target pixel is back-projected with its depth, moved by R and the translation, and projected into every
+  input bin. The translation sign is chosen on val (−1 for both modes).
+
+| test | IoU | NLL | val NLL, same pipeline with rotation only |
+|---|---|---|---|
+| geo_causal (5a, rotation) | 0.280 | 0.679 | 0.510 |
+| geodepth_causal | 0.280 | 0.684 | 0.508 |
+| geo_oracle (5a) | 0.289 | 0.621 | 0.485 |
+| geodepth_oracle | 0.292 | 0.614 | 0.477 |
+
+Paired contrasts on test (`results/phase4/contrasts.csv`, relative NLL gain, positive = first is better):
+
+| contrast | near strike | elsewhere |
+|---|---|---|
+| geodepth_causal vs geo_causal | +2.1% [1.9, 2.4] | −1.3% [−1.4, −1.1] |
+| geodepth_oracle vs geo_oracle | +4.5% [4.2, 4.8] | +0.6% [0.4, 0.7] |
+| A vs geodepth_causal | +46.9% | +46.2% |
+| C vs geodepth_causal | +50.1% | +49.0% |
+| AL vs geodepth_causal | +49.0% | +48.5% |
+| CL vs geodepth_causal | +52.2% | +51.1% |
+
+- **Translation and depth matter only around impacts.** At walking speed (~0.35 m/s) the camera moves 1–2 cm in
+  50 ms against scenes 1–6 m away, which is well under a pixel on the 160×120 grid. The exception is the body's
+  vertical bounce at touchdown, so the gain concentrates near strikes. Elsewhere the noisy causal velocity
+  slightly hurts.
+- **The learned models' margin is unchanged.** Even the events-only model beats the full geometric warp by ~47%
+  NLL, and C/CL by 50–52%.
+- The "learned models only beat a weak rotation-only baseline" objection no longer applies. What the models learn
+  is not just ego-motion warping: they also capture event generation, noise and timing statistics that a warp of
+  past counts cannot.
+
 ### 5c (update). M-SEVIQ
 Still blocked (Quark Pan only).
 
@@ -479,6 +518,8 @@ Main caveats:
 - Effects beyond the IMU are small in absolute terms.
 
 The literature review (`reports/Proprioceptive event prediction novelty.md`) found no prior work that predicts
-event output from the carrying robot's body state. It ranks follow-ups; the next two worth doing are the
-efference-copy residual for detecting independently moving objects, and a rotation + translation + depth
-geometric baseline.
+event output from the carrying robot's body state. It ranked follow-ups, and the top two are now done:
+- **Moving-object detection (5i):** the efference-copy residual detects synthetic independently moving objects,
+  and proprioception improves it about as much as a 15× larger model does.
+- **Full geometric baseline (5j):** rotation + translation + depth leaves the learned models' ~50% NLL margin
+  intact.
