@@ -239,6 +239,67 @@ A ≈ E < B < C ≈ D holds at every horizon and in every gait. The gain grows w
 Phase 4 is positive for "proprioception helps event prediction" (B, C ≫ A with a clean E control).
 It is only weakly positive for "joint state helps specifically at footstrikes". It is negative
 for D (future joint angles are not used). Before any Phase 5 item, I would first fix the conditioning
-for D: per-output-frame FiLM, or spatial/temporal cross-attention to the proprio sequence. Then
-rerun C and D (6 runs, ~7 GPU-hours). That is a design change, so I have not started it. I also
-have not started Phase 5.
+for D. (The user then approved design changes and Phase 5; see below.)
+
+Correction: an earlier version of this section said FiLM applies "one γ, β per channel for all 5 output
+frames". That is not quite right. The last translator block's channels are laid out per frame, so its FiLM
+can modulate frames separately. The real limits are that the modulation is spatially uniform and
+that everything passes through one small MLP over a flattened vector, with no explicit timing.
+
+## Phase 5
+
+The user approved design changes and all Phase 5 items on 2026-12-11.
+
+### 5a. Geometric baseline: IMU rotation warp, no learning
+
+Code: `src/geo_baseline.py`; calibration from the CEAR calibration page in `configs/calib/`
+(DVXplorer Lite pinhole + radtan intrinsics, IMU→event-camera extrinsics).
+- Each of the 10 input bins is warped to each target bin's time with the pure-rotation homography,
+  with lens distortion undone and re-applied. The warped bins are averaged; pixels with no valid
+  source fall back to the plain mean.
+- Rotation = integrated VectorNav gyro, rotated into the camera frame.
+- `geo_causal` holds the last gyro sample through the future, so it uses the same information as
+  run B. `geo_oracle` uses the true future gyro and is an upper bound.
+- No translation and no depth (RealSense depth was not downloaded; the robot moves a few cm in 150 ms).
+- Sign-convention check on val: NLL 0.485 with the physically expected sign vs 0.774 with the
+  flipped sign. This also confirms that the calibration and time alignment are wired correctly.
+
+| test | IoU near | IoU else | NLL near | NLL else | MSE near | MSE else |
+|---|---|---|---|---|---|---|
+| mean of inputs | 0.230 | 0.221 | 1.476 | 1.170 | 1.229 | 1.068 |
+| geo_causal | 0.288 | 0.279 | 0.836 | 0.657 | 1.042 | 0.886 |
+| geo_oracle (future gyro) | 0.300 | 0.287 | 0.755 | 0.603 | 0.995 | 0.841 |
+| A (learned, events only) | 0.377 | 0.345 | 0.435 | 0.358 | 0.607 | 0.442 |
+| C (learned + proprio) | 0.395 | 0.364 | 0.408 | 0.340 | 0.510 | 0.379 |
+
+**The learned models beat the geometric baseline near footstrikes by a wide margin**, which the
+brief requires. A vs geo_causal: NLL −48% near strikes vs −45% elsewhere; IoU +0.089 vs +0.066.
+Rotation compensation clearly helps over the plain mean (−43% NLL), but a hand-built warp of past
+events is a weak predictor next to a learned model. Knowing the true future rotation (oracle vs
+causal) helps more right after strikes (NLL −9.8%) than elsewhere (−8.3%). That is a physical
+sign that upcoming motion carries extra information at impacts.
+
+### 5b. How much new information do run D's future joint angles carry?
+
+`scripts/future_predictability.py` → `results/phase5/future_predictability.csv`. A ridge regression
+from C's conditioning (past 100 ms of IMU, angles, velocities) to the joint angles of each target bin,
+fit on train and scored on test:
+
+| horizon | unexplained variance of future angle | of the change since the last input bin | residual RMS |
+|---|---|---|---|
+| 10 ms | 0.7% (near strikes 0.8%) | 16% (near strikes 28%) | 0.010 rad |
+| 30 ms | 2.6% | 8% (near 13%) | 0.019 rad |
+| 50 ms | 5.1% | 7% (near 4%) | 0.025 rad |
+
+Future joint angles are 95–99% predictable from the past by a linear model, with a residual of
+about 1°. The unpredictable part is largest just after strikes (the impact itself), but it is
+small in absolute terms. So D≈C is to a large extent a property of the data: D's extra input
+carries little that C does not already have. This holds whatever the conditioning architecture.
+
+### 5c. M-SEVIQ: blocked
+
+The paper's data link (anonymous.4open.science) has expired (`repository_expired`). The authors'
+GitHub README (`JeasonCaoSJTU/202510upinlbs-M-SEVIQ`) points only to a Quark Pan share, which needs
+a Quark account and client for large files. It cannot be downloaded from the cluster. Per the
+paper: ROS bags, 2× Prophesee EVK4 (1280×720), D435i IMU, Go2 low_state with 12 joint angles,
+software time sync only, no contact or torque fields mentioned.
