@@ -1,0 +1,12 @@
+{
+ "chosen_K": 30.0,
+ "criterion": "mean synthetic val window AUROC over families A, C, AL, CL",
+ "mean_auroc_by_K": {
+  "pear_k0": 0.8219262866968554,
+  "pear_k1": 0.822195364460329,
+  "pear_k10": 0.8227352704931725,
+  "pear_k100": 0.8223236515352936,
+  "pear_k3": 0.8224444364421317,
+  "pear_k30": 0.8227952878381852
+ }
+}
