@@ -111,6 +111,15 @@ def test(a):
     kname = f"pear_k{K:g}"
     fams = {f: load(a.labels, "test", f) for f in ("A", "B", "C", "E", "AL", "BL", "CL", "EL")}
     fams = {f: z for f, z in fams.items() if z is not None}
+    if a.exclude_kind:  # drop label kinds (e.g. flicker_negative) using the labels file the scores were made from
+        lab = json.load(open(ROOT / "results/phase6/real_imo" / f"{a.labels}.json"))
+        drop = {(L["seq"], L["start"]) for L in lab if L["kind"] in a.exclude_kind}
+        tnames = json.load(open(ROOT / "configs/split.json"))["test"]
+        for f, z in fams.items():
+            keep = np.array([(tnames[q], int(st)) not in drop for q, st in zip(z["seq"], z["start"])])
+            for k in ("sel", "near", "has", "seq", "start"):
+                z[k] = z[k][keep]
+            z["wscore"], z["pixel_ap"] = z["wscore"][:, keep], z["pixel_ap"][:, keep]
     z0 = next(iter(fams.values()))
     n = len(z0["has"])
     has, near, seq = z0["has"].astype(bool), z0["near"].astype(bool), z0["seq"]
@@ -182,7 +191,7 @@ def test(a):
                 prow.append({"contrast": f"{x}-{y}", "score": "seed_mean_dev", "region": r, "resample": level,
                              "auroc_diff": pt, "ci_lo": np.nanpercentile(bs, 2.5), "ci_hi": np.nanpercentile(bs, 97.5)})
         print(x, y, "paired done", flush=True)
-    tag = a.labels
+    tag = a.labels + ("_excl_" + "_".join(a.exclude_kind) if a.exclude_kind else "")
     pd.DataFrame(rows).to_csv(IMO / f"{tag}_test_auroc.csv", index=False)
     pd.DataFrame(prow).to_csv(IMO / f"{tag}_test_paired.csv", index=False)
     pd.DataFrame(frow).to_csv(IMO / f"{tag}_test_fpr.csv", index=False)
@@ -193,5 +202,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("split", choices=["val", "test"])
     ap.add_argument("--labels", default="synthetic")
+    ap.add_argument("--exclude-kind", nargs="*", default=[])
     a = ap.parse_args()
     val(a) if a.split == "val" else test(a)
