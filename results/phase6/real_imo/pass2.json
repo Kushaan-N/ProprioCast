@@ -1,0 +1,9 @@
+{"note": "Pass 2 verdicts made blind to clip id and sequence on re-rendered sheets (12 frames spanning the clip); bins are offsets from the item's frame 0 (see pass2_key.json). ROIs on the 160x120 grid: [bin_lo_offset, bin_hi_offset, x0, y0, x1, y1].",
+ "items": {
+  "r00": {"verdict": "flicker"}, "r01": {"verdict": "static"}, "r02": {"verdict": "static"}, "r03": {"verdict": "static"},
+  "r04": {"verdict": "static"},
+  "r05": {"verdict": "object", "rois": [[25, 57, 0, 5, 159, 45]]},
+  "r06": {"verdict": "flicker"}, "r07": {"verdict": "flicker"},
+  "r08": {"verdict": "object", "rois": [[8, 38, 0, 12, 159, 42]]},
+  "r09": {"verdict": "flicker"}, "r10": {"verdict": "static"}, "r11": {"verdict": "static"},
+  "r12": {"verdict": "flicker"}, "r13": {"verdict": "flicker"}}}
