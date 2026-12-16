@@ -1,0 +1,12 @@
+event,seq,bins,positive_windows
+E1,classroom_hdr_comb,1058-1086,7
+E2,classroom_hdr_trot,1056-1088,7
+E3,classroom_well-lit_comb,1109-1137,7
+E4,classroom_well-lit_trot,1090-1123,7
+E5,home2_well-lit_comb,1172-1212,9
+E6,home2_well-lit_trot,1147-1176,7
+E7,kitchen_well-lit_comb,1115-1147,7
+E8,kitchen_well-lit_trot,1116-1152,8
+E9,lab2_well-lit_comb,1131-1166,8
+E10,lab2_well-lit_trot,709-716,2
+E11,lab2_well-lit_trot,734-744,3
