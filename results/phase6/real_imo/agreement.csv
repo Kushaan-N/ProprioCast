@@ -1,0 +1,16 @@
+item,clip,seq,pass1,pass2,box_iou,bins_compared,n_items,verdict_agreement_4class,kappa_4class,object_agreement,kappa_object,mean_box_iou_objects
+r00,60.0,home2_well-lit_trot,flicker,flicker,,,,,,,,
+r01,3.0,classroom_hdr_comb,static,static,,,,,,,,
+r02,14.0,classroom_hdr_comb,static,static,,,,,,,,
+r03,20.0,classroom_hdr_comb,static,static,,,,,,,,
+r04,19.0,classroom_hdr_comb,static,static,,,,,,,,
+r05,68.0,lab2_well-lit_comb,object,object,0.8487987987987988,37.0,,,,,,
+r06,41.0,home2_well-lit_comb,flicker,flicker,,,,,,,,
+r07,54.0,home2_well-lit_trot,unsure,flicker,,,,,,,,
+r08,0.0,classroom_hdr_comb,object,object,0.9354838709677419,31.0,,,,,,
+r09,48.0,home2_well-lit_comb,flicker,flicker,,,,,,,,
+r10,35.0,classroom_hdr_trot,static,static,,,,,,,,
+r11,36.0,classroom_hdr_trot,static,static,,,,,,,,
+r12,53.0,home2_well-lit_trot,flicker,flicker,,,,,,,,
+r13,63.0,home2_well-lit_trot,flicker,flicker,,,,,,,,
+SUMMARY,,,,,,,14.0,0.9285714285714286,0.888888888888889,1.0,1.0,0.8921413348832703
