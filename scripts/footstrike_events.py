@@ -15,6 +15,7 @@ C. Touchdown detection from the event rate alone: robust z-score of the high-pas
 
 usage: python scripts/footstrike_events.py      -> results/phase5/footstrike_*.csv, figs
 """
+import os
 import json
 import sys
 from pathlib import Path
@@ -34,7 +35,7 @@ from cear_io import DATA_ROOT, load_imu, parse_name  # noqa: E402
 from preprocess import CACHE, GAITS  # noqa: E402
 
 P0 = ROOT / "results/phase0"
-OUT = ROOT / "results/phase5"
+OUT = Path(os.environ.get("FS_OUT", ROOT / "results/phase5"))
 W = 100  # +-ms around strikes
 TOL = 20  # ms, detection tolerance
 
