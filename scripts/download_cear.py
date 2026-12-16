@@ -86,15 +86,17 @@ class HttpRangeFile(io.RawIOBase):
         return n
 
 
-def fetch_depth(name, fid, out_dir, session, every):
+def fetch_depth(name, fid, out_dir, session, every, kind="depth_event"):
     global CHUNK
     CHUNK = 256 << 10  # one small range request per depth frame instead of a 32 MB read-ahead
-    dst = out_dir / name / "depth_event"
-    if (out_dir / name / ".depth_done").exists():
+    dst = out_dir / name / kind
+    marker = out_dir / name / (".depth_done" if kind == "depth_event" else f".{kind}_done")
+    if marker.exists():
         return "skip"
     f = io.BufferedReader(HttpRangeFile(URL.format(id=fid), session), buffer_size=1 << 18)
     zf = zipfile.ZipFile(f)
-    deps = sorted((i for i in zf.infolist() if i.filename.endswith("_depth_event.png")),
+    deps = sorted((i for i in zf.infolist() if Path(i.filename).parent.name == kind.split("_")[0]  # depth/*_depth_event.png, rgb/*_rgb.png
+                   and i.filename.endswith(f"_{kind}.png")),
                   key=lambda i: i.filename)[::every]
     dst.mkdir(parents=True, exist_ok=True)
     for k, m in enumerate(deps):
@@ -105,8 +107,8 @@ def fetch_depth(name, fid, out_dir, session, every):
             data = src.read()
         target.write_bytes(data)
         if k % 500 == 0:
-            print(f"  {name}: depth {k}/{len(deps)}", flush=True)
-    (out_dir / name / ".depth_done").write_text(f"every {every}, {len(deps)} frames")
+            print(f"  {name}: {kind} {k}/{len(deps)}", flush=True)
+    marker.write_text(f"every {every}, {len(deps)} frames")
     return "ok"
 
 
@@ -156,6 +158,7 @@ def main():
     ap.add_argument("--max-hours", type=float, default=46)
     ap.add_argument("--retry-min", type=float, default=20)
     ap.add_argument("--depth-every", type=int, default=0)
+    ap.add_argument("--kind", default="depth_event", help="with --depth-every: depth_event or rgb frames")
     a = ap.parse_args()
     out = Path(a.out)
     rows = list(csv.DictReader(open(a.manifest)))
@@ -165,13 +168,13 @@ def main():
     rows = ordered(rows)
     t_end = time.time() + a.max_hours * 3600
     s = requests.Session()
-    marker = ".depth_done" if a.depth_every else ".done"
+    marker = (".depth_done" if a.kind == "depth_event" else f".{a.kind}_done") if a.depth_every else ".done"
     pending = [r for r in rows if not (out / r["name"] / marker).exists()]
     while pending and time.time() < t_end:
         blocked = []
         for r in pending:
             try:
-                st = (fetch_depth(r["name"], r["drive_id"], out, s, a.depth_every) if a.depth_every
+                st = (fetch_depth(r["name"], r["drive_id"], out, s, a.depth_every, a.kind) if a.depth_every
                       else fetch_sequence(r["name"], r["drive_id"], out, s))
                 print(time.strftime("%H:%M:%S"), r["name"], st, flush=True)
             except QuotaError as e:
