@@ -1,0 +1,64 @@
+{
+ "environments": {
+  "train": [
+   "CSbuilding",
+   "LGRCbuilding",
+   "dininghall",
+   "lab1",
+   "learningcenter",
+   "mocap1",
+   "mocap2",
+   "mocap3"
+  ],
+  "val": [
+   "home1"
+  ],
+  "test": [
+   "classroom",
+   "home2",
+   "kitchen",
+   "lab2"
+  ],
+  "excluded": [
+   "classroom",
+   "env1",
+   "env2",
+   "env3",
+   "env4",
+   "env5",
+   "env6",
+   "env7",
+   "env8",
+   "kitchen",
+   "mocap1",
+   "mocap2",
+   "mocap3"
+  ]
+ },
+ "environment_overlap": {
+  "train&val": [],
+  "train&test": [],
+  "val&test": []
+ },
+ "sequence_overlap": {
+  "train&val": [],
+  "test&train": [],
+  "test&val": [],
+  "excluded&train": [],
+  "excluded&val": [],
+  "excluded&test": []
+ },
+ "norm_max_abs_diff_vs_train_only_recompute": {
+  "imu": 0.0,
+  "q": 0.0,
+  "dq": 0.0
+ },
+ "norm_max_abs_diff_vs_train_plus_val": {
+  "imu": 0.0737156867980957,
+  "q": 0.0011570155620574951,
+  "dq": 0.014930963516235352
+ },
+ "runs_with_norm_equal_to_norm_split": 45,
+ "runs_checked": 45,
+ "runs_with_different_norm": []
+}
