@@ -9,6 +9,7 @@ usage: python scripts/p6_fetch_rgb_events.py
 import csv
 import io
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -50,8 +51,16 @@ def main():
                 target = dst / Path(m.filename).name
                 if target.exists() and target.stat().st_size == m.file_size:
                     continue
-                with zf.open(m) as src:
-                    target.write_bytes(src.read())
+                for attempt in range(12):  # Drive returns transient 503s; back off and retry
+                    try:
+                        with zf.open(m) as src:
+                            target.write_bytes(src.read())
+                        break
+                    except dc.QuotaError:
+                        print("503, retry", attempt, flush=True)
+                        time.sleep(30 * (attempt + 1))
+                else:
+                    raise RuntimeError(f"gave up on {m.filename}")
             print(seq, e["event"], len(sel), "frames", flush=True)
 
 
