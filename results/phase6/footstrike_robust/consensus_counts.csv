@@ -1,0 +1,15 @@
+seq,n_imu,n_kin,n_consensus,consensus_frac_of_imu,family
+classroom_hdr_comb,304,437,46,0.1513157894736842,small
+classroom_hdr_trot,365,340,181,0.4958904109589041,small
+classroom_well-lit_comb,300,420,29,0.09666666666666666,small
+classroom_well-lit_trot,448,417,339,0.7566964285714286,small
+home2_well-lit_comb,662,427,262,0.3957703927492447,small
+home2_well-lit_trot,649,411,337,0.5192604006163328,small
+kitchen_hdr_comb,238,276,11,0.046218487394957986,small
+kitchen_hdr_trot,365,292,252,0.6904109589041096,small
+kitchen_well-lit_comb,192,205,1,0.005208333333333333,small
+kitchen_well-lit_trot,281,264,223,0.7935943060498221,small
+lab2_hdr_comb,655,691,326,0.49770992366412214,small
+lab2_hdr_trot,590,651,430,0.7288135593220338,small
+lab2_well-lit_comb,742,739,375,0.5053908355795148,small
+lab2_well-lit_trot,666,710,544,0.8168168168168168,small
