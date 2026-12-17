@@ -7,3 +7,4 @@ logs/
 results/phase6/**/*.npz
 results/phase6/real_imo/sheets/
 results/phase6/real_imo/human_kit/sheets/
+results/phase6/real_imo/human_kit/key.json
