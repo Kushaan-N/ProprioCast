@@ -1,0 +1,12 @@
+C_s1 val
+C_s1 test
+C_s2 val
+C_s2 test
+E_s0 val
+E_s0 test
+E_s1 val
+E_s1 test
+E_s2 val
+E_s2 test
+geo_causal val
+geo_causal test
