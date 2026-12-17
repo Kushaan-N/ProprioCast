@@ -48,6 +48,8 @@ def score_auc(z, name, idx):
 
 
 def fpr_at_tpr(s, l, tpr=0.8):
+    if l.sum() == 0 or (~l).sum() == 0:
+        return np.nan
     thr = np.quantile(s[l], 1 - tpr)
     return float((s[~l] >= thr).mean())
 
@@ -167,7 +169,8 @@ def test(a):
                     bb = b[m[b]]
                     bs.append(fpr_at_tpr(z["wscore"][k][bb], has[bb]))
                 frow.append({"family": f, "score": name, "region": r, "fpr_at_tpr80": pt,
-                             "ci_lo": np.percentile(bs, 2.5), "ci_hi": np.percentile(bs, 97.5)})
+                             "ci_lo": np.nanpercentile(bs, 2.5) if np.isfinite(bs).any() else np.nan,
+                             "ci_hi": np.nanpercentile(bs, 97.5) if np.isfinite(bs).any() else np.nan})
         # paired normalized-minus-raw FPR difference per region
         kr, kn = list(z["score_names"]).index("dev_ens"), list(z["score_names"]).index(kname)
         for r, m in regions.items():
@@ -177,7 +180,8 @@ def test(a):
                 bb = b[m[b]]
                 bs.append(fpr_at_tpr(z["wscore"][kn][bb], has[bb]) - fpr_at_tpr(z["wscore"][kr][bb], has[bb]))
             frow.append({"family": f, "score": f"{kname} minus dev_ens", "region": r, "fpr_at_tpr80": d0,
-                         "ci_lo": np.percentile(bs, 2.5), "ci_hi": np.percentile(bs, 97.5)})
+                         "ci_lo": np.nanpercentile(bs, 2.5) if np.isfinite(bs).any() else np.nan,
+                             "ci_hi": np.nanpercentile(bs, 97.5) if np.isfinite(bs).any() else np.nan})
     for x, y in PAIRS:
         if x not in fams or y not in fams:
             continue
