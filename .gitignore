@@ -6,3 +6,4 @@ logs/
 # Phase 6 per-window score arrays (regenerable, MBs each); every reported number is in a csv next to them
 results/phase6/**/*.npz
 results/phase6/real_imo/sheets/
+results/phase6/real_imo/human_kit/sheets/
