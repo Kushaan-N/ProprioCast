@@ -10,7 +10,7 @@ resample whole test sequences, unless marked "window" (resampling windows, which
 |---|---|---|---|---|
 | 1 | Past IMU improves 50 ms event prediction over events alone (B vs A), at both model sizes | `results/phase6/audit/contrasts_cluster_levels.csv` | Tab. 1, Fig. (a) | supported |
 | 2 | The gain uses the timing of the body signal: timing-shuffled proprioception (E) does not beat events alone | `results/phase6/audit/contrasts_cluster_levels.csv` | Tab. 1 | supported |
-| 3 | Joint state adds a gain beyond IMU that is larger in the 30 ms after a footstrike (C vs B, near minus elsewhere) | `results/phase6/audit/contrasts_cluster_levels.csv`, `contrasts_kinematic_near.csv`, `leave_one_env_out.csv` | Tab. 1, Fig. (a) | supported (small; near-else 0.0024 with IMU footstrike times vs 0.0014 with kinematic ones, `contrasts_kinematic_near.csv`; absent in home2) |
+| 3 | Joint state adds a gain beyond IMU that is larger in the 30 ms after a footstrike (C vs B, near minus elsewhere) | `results/phase6/audit/contrasts_cluster_levels.csv`, `contrasts_kinematic_near.csv`, `leave_one_env_out.csv` | Tab. 1, Fig. (a) | supported for 47M models, partially for 3M (small; near-else 0.0024 with IMU footstrike times vs 0.0014 with kinematic ones, `contrasts_kinematic_near.csv`; with consensus footstrikes 47M 0.0022 [0.0002, 0.0039], 3M 0.0016 [-0.0002, 0.0031], `results/phase6/footstrike_robust/consensus_test.csv`; absent in home2) |
 | 4 | Recorded future joint angles (D) add a near-strike gain over C | `results/phase6/audit/contrasts_cluster_levels.csv` | Tab. 1 | not supported (small model: CI includes 0 at sequence level) |
 | 5 | Learned predictors beat a calibrated geometric warp with rotation, translation and depth by 46.2% to 52.2% relative NLL | `results/phase4/contrasts.csv`, `results/phase5/large/contrasts.csv` | Tab. 2 | supported |
 | 6 | A 3M-parameter model with IMU and joint state (C) beats a 47M events-only model (AL) | `results/phase6/figs/fig_d_cross_size_contrasts.csv` | Fig. (d) | supported |
@@ -19,8 +19,9 @@ resample whole test sequences, unless marked "window" (resampling windows, which
 | 9 | Joint state improves synthetic-object detection specifically near footstrikes (C vs B near; zero elsewhere) | `results/phase6/imo/synthetic_test_paired.csv` | Tab. 3 | supported |
 | 10 | On real moving objects in CEAR, body signals improve residual detection (large models) | `results/phase6/imo/labels_test_paired.csv`, `labels_test_auroc.csv` | Tab. 4, Fig. (c) | supported for 47M models (CL vs AL and vs EL); partially supported for 3M models (C vs A yes, C vs E CI includes 0); small set: 11 events, 72 positive windows |
 | 11 | Normalizing the residual by seed-ensemble uncertainty reduces false positives after footstrikes | `results/phase6/imo/val_choice.json`, `synthetic_test_fpr.csv` | Sec. 5.3 | not supported |
-| 12 | Cleaning events with body-conditioned predictions keeps feature tracking working through footstrikes | `results/phase6/tracking/test_summary.csv`, `verifier.csv`, `verifier_vs_raw.csv` | Fig. (b), Tab. 5 | not supported: every learned cleaner raises track loss vs raw events. The 2.1 check passes only relatively: B or C masks lose fewer tracks than A or E masks near strikes, in 4 of 4 environments for B, but also elsewhere |
+| 12 | Cleaning events with body-conditioned predictions keeps feature tracking working through footstrikes | `results/phase6/tracking/test_summary.csv`, `verifier.csv`, `verifier_vs_raw.csv` | Fig. (b), Tab. 5 | not supported: every learned cleaner raises track loss vs raw events. The 2.1 check passes only relatively: B or C masks lose fewer tracks than A or E masks near strikes, in 4 of 4 environments for B, but also elsewhere. Against ground-truth poses on 9 sequences (`results/phase6/tracking_gt/contrasts.csv`, Sec. 5.5), the keep cleaner gives B and C +0.0076 more verified tracks than raw near strikes, but the geometric warp gives +0.0277 |
 | 13 | Footstrikes produce an event-rate response within a few ms of the IMU impact in well-lit scenes | `results/phase6/sync/footstrike_sync_gyro.csv` | Sec. 6 | supported for well-lit (median lag 1.92 ms); unclear for HDR and dark |
+| 14 | The IMU gain carries over to sequences never used in training | `results/phase6/footstrike_robust/excluded_contrasts.csv`, `excluded_per_env.csv` | Sec. 5.6 | supported for blinking-light sequences (B vs A +0.0207, 3M); contradicted for backflips in 8 unseen environments (B vs A -0.0671 3M, -0.1047 47M, negative in 8 of 8 environments) |
 
 ## Abstract
 
@@ -358,6 +359,100 @@ all bins.
 Claim 12 is therefore not supported as stated. The narrower result, that body-conditioned masks hurt tracking
 less than events-only or shuffled masks, holds.
 
+### 5.5 Tracking scored against ground-truth poses
+
+Sec. 5.4 scores tracks by survival and forward-backward consistency only. Here every track is checked against
+CEAR's FasterLIO poses (10 Hz), which cover 9 of the 14 test sequences (all classroom and lab2 sequences and
+kitchen_hdr_trot; none for home2 and three kitchen sequences).
+
+Sources:
+- `src/p6_tracking_gt.py` (tracking with ids, ground-truth reprojection).
+- `scripts/p6_tracking_gt_analyze.py`.
+- `results/phase6/tracking_gt/gt_lag.json`, `convention.json`, `summary.csv`, `contrasts.csv`.
+
+**Ground truth.**
+- The poses are of the IMU frame, not the lidar frame. The camera pose is the IMU pose times the inverse of
+  the event-to-IMU extrinsic.
+- They lag the IMU clock. Per sequence, the shift that best matches the gyro is between -20000 and -10000 us.
+  It lowers the rotation RMSE against the integrated gyro from 0.65 to 1.09 deg unshifted to 0.46 to 0.84 deg
+  (`gt_lag.json`).
+- A track endpoint is reprojected with the depth camera (nearest depth frame within 60 ms) and the two poses.
+  On raw-event tracks, the median error is 1.476702094078064 px, against a median track displacement of
+  2.631218671798706 px, which is what a zero-motion prediction would score (`convention.json`).
+
+**Metric.** For each pair of consecutive 30 ms frames: survival (fraction of tracks kept), and verified (fraction
+of starting tracks that survive and land within 2 px of the ground-truth reprojection). A strike interval holds at
+least one IMU footstrike (4419 of 10865 intervals). Contrasts resample whole sequences; positive means the first
+condition has more verified tracks.
+
+**Two new cleaners aimed at impacts,** added because Sec. 5.4 found that removing all predicted events hurts:
+- **gate:** the mask cleaner applied only in the 0 to 30 ms after an IMU footstrike; raw events elsewhere.
+- **bodydiff:** subtract only the part of B's (or C's) prediction that exceeds the events-only prediction A of
+  the same seed, i.e. the events the body signal adds.
+
+**Findings** (`contrasts.csv`, verified tracks, strike intervals unless stated):
+- **subtract and mask still hurt.** B subtract vs raw: -0.1110 [-0.1320, -0.0855]. B mask vs raw:
+  -0.2039 [-0.2712, -0.1347].
+- **The impact-targeted cleaners do not help.**
+  - gate is the worst cleaner near strikes. B gate vs raw: -0.3454 [-0.4744, -0.2173]; survival -0.4838
+    [-0.6402, -0.3174]. Masking whole impact frames removes the frames the tracker needs.
+  - bodydiff removes little and still costs tracks. B bodydiff vs raw: -0.0059 [-0.0085, -0.0029].
+  - C is not better than B for either: C gate vs B gate -0.0024 [-0.0037, -0.0011]; C bodydiff vs B bodydiff
+    -0.0009 [-0.0027, 0.0004].
+- **keep is the only learned cleaner that beats raw events, and only slightly.** B keep vs raw: +0.0076 [0.0049,
+  0.0099]; C keep +0.0076 [0.0058, 0.0094]. Elsewhere the CIs include zero. With ground truth, keep's lower FB
+  error in Sec. 5.4 turns into more correct tracks near strikes.
+- **Body signals make keep better than events-only or shuffled keep, mainly near strikes.**
+  - B keep vs A keep: +0.0028 [0.0009, 0.0047]. C keep vs A keep: +0.0028 [0.0012, 0.0045].
+  - B keep vs E keep: +0.0021 [0.0006, 0.0038]. C keep vs E keep: +0.0020 [0.0005, 0.0037].
+  - For C, near minus elsewhere excludes zero against A (+0.0031 [0.0015, 0.0046]) and E (+0.0022 [0.0007,
+    0.0036]). For B, it does not.
+- **The geometric warp is the best cleaner.** geo keep vs raw: +0.0277 [0.0182, 0.0376]. B keep vs geo keep:
+  -0.0201 [-0.0283, -0.0122]. The warp also beats B and C as a masker near strikes (B mask vs geo mask
+  -0.0195 [-0.0295, -0.0100]).
+- **The Sec. 5.4 relative pass for masks reappears.** B mask vs A mask, near minus elsewhere: +0.0108 [0.0056,
+  0.0155]; C mask vs E mask +0.0114 [0.0081, 0.0147]. Masks are still far worse than raw.
+
+So with ground truth, a body-conditioned keep cleaner gives a small, real gain over raw events near footstrikes,
+and joint state makes it footstrike-specific. A calibrated geometric warp used the same way gains more (+0.0277 vs
++0.0076). Better event prediction still does not make a better cleaner.
+
+### 5.6 Footstrike definition and never-used sequences
+
+Sources: `scripts/p6_footstrike_robust.py`, `src/p6_eval_excluded.py`,
+`results/phase6/footstrike_robust/consensus_test.csv`, `consensus_counts.csv`, `excluded_contrasts.csv`,
+`excluded_per_env.csv`. Positive means the first model has lower NLL.
+
+**Consensus footstrikes.** "Near" is redefined as 0 to 30 ms after an IMU footstrike that has a kinematic
+touchdown within 20 ms. Bins near only one definition are dropped. C vs B, near minus elsewhere
+(`consensus_test.csv`):
+- 3M: 0.0016 [-0.0002, 0.0031] (sequences), [-0.0001, 0.0022] (environments). Not significant.
+- 47M: 0.0022 [0.0002, 0.0039] (sequences), [0.0003, 0.0029] (environments). Significant.
+- With kinematic footstrikes alone, both sizes exclude zero: 3M 0.0014 [0.0002, 0.0025], 47M 0.0015
+  [0.0002, 0.0029] (sequences).
+
+The post-footstrike joint-state effect therefore does not depend on the IMU strike detector for the 47M models.
+For the 3M models it is not significant when only strikes both detectors agree on are counted.
+
+**The 26 never-used sequences.** The trained checkpoints, with training normalization, were evaluated on the
+sequences excluded from the split (`excluded_contrasts.csv`):
+- **Blinking light** (10 sequences, 5 environments). The IMU gain holds: B vs A +0.0207 [0.0163, 0.0249] (3M)
+  and +0.0172 [0.0136, 0.0208] (47M), sequence resampling. Joint state adds a little: C vs B +0.0030 [0.0022,
+  0.0037] (3M), +0.0031 [0.0020, 0.0041] (47M). E is not better than A.
+- **Backflips** (16 sequences, 8 environments never seen in training). **Body conditioning hurts.**
+  - B vs A: -0.0671 [-0.1000, -0.0452] (3M) and -0.1047 [-0.1560, -0.0700] (47M). The sign is negative in all
+    8 environments at both sizes (`excluded_per_env.csv`).
+  - The damage is largest after strikes and landings: B vs A near minus elsewhere -0.0501 [-0.0875, -0.0245]
+    (3M), -0.0670 [-0.1193, -0.0316] (47M).
+  - Joint state recovers part of it: C vs B +0.0148 [0.0081, 0.0246] (3M), +0.0469 [0.0349, 0.0649] (47M).
+    C is still worse than A: -0.0523 [-0.0756, -0.0365] (3M), -0.0579 [-0.0929, -0.0348] (47M).
+  - Shuffled timing (E) is slightly worse than A: -0.0031 [-0.0037, -0.0023] (3M).
+
+The backflip sequences combine new environments with motion far outside training (flips and hard landings), so
+the two causes cannot be separated. The blinking sequences change lighting but not motion, and keep the gain. The
+honest reading is that the IMU conditioning learned here does not transfer to unseen, much more violent motion,
+and makes predictions worse than ignoring the body.
+
 ## 6 Footstrike signature and synchronization
 
 **Event lag behind gyro speed** (`results/phase6/sync/footstrike_sync_gyro.csv`):
@@ -376,6 +471,9 @@ A CNN on 5 event maps detects IMU footstrikes from events alone with test F1 0.5
 
 - **Four test environments.** Environment-level CIs from 4 clusters are crude. Effects beyond the IMU rest on
   few environments; the C vs B near-strike effect shrinks to 0.0010 NLL without classroom.
+- **No transfer to violent unseen motion.** On 16 backflip sequences in 8 unseen environments, IMU conditioning
+  makes prediction worse in every environment (Sec. 5.6). The blinking-light sequences, with familiar motion,
+  keep the gain. We cannot tell whether the new environments or the new motion cause the failure.
 - **home2 never shows the footstrike effect.** There, footstrikes produce no event-rate response (peak over
   baseline 0.98 and 1.03, against 1.06 to 1.92 in other well-lit test sequences). About half its bins are
   non-locomotion (`results/phase6/audit/home2_stats.csv`). It is kept in every aggregate.
@@ -385,6 +483,8 @@ A CNN on 5 event maps detects IMU footstrikes from events alone with test F1 0.5
   - IMU-defined windows partly favour IMU-conditioned models: with kinematic footstrike times the C vs B
     near-strike effect drops from 0.0024 to 0.0014 NLL, though its CI still excludes zero (audit item 4,
     `results/phase6/audit/contrasts_kinematic_near.csv`).
+  - With consensus footstrikes (both detectors agree), the effect stays significant for 47M models but not for
+    3M models (Sec. 5.6). CEAR has no contact sensors, so no footstrike definition is ground truth.
 - **Planned motion is approximated by recorded future joint angles,** because CEAR logs no motor commands.
   These include passive impact deflection, so D is an upper bound on what a plan could provide (audit item 3).
 - **Small absolute gains beyond the IMU.** C over B is 0.78% to 1.25% NLL; D over C is not reliable.
@@ -393,8 +493,8 @@ A CNN on 5 event maps detects IMU footstrikes from events alone with test F1 0.5
   - Labeled by one annotator (the assistant), with the second pass in the same session.
   - The random negatives were checked only on a sample (48 of 600).
 - **Synchronization in HDR and dark scenes** is uncertain (Sec. 6).
-- **Tracking is evaluated without ground-truth poses.** CEAR's sequence archives contain none; lidar odometry
-  could supply pseudo ground truth.
+- **Ground-truth tracking covers 9 of 14 test sequences** and none of home2 (Sec. 5.5). The FasterLIO poses are
+  lidar-inertial estimates at 10 Hz with a 10 to 20 ms clock shift we estimated ourselves, not motion capture.
 - **One dataset, one robot.**
 
 ## 8 Future work
