@@ -1,0 +1,47 @@
+{
+ "lab2_well-lit_trot": {
+  "shift_added_to_gt_us": -20000,
+  "rot_rmse_deg_at_shift": 0.5324488974413358,
+  "rot_rmse_deg_unshifted": 0.7161937836623994
+ },
+ "classroom_hdr_comb": {
+  "shift_added_to_gt_us": -10000,
+  "rot_rmse_deg_at_shift": 0.7710523568233918,
+  "rot_rmse_deg_unshifted": 1.0444666911173652
+ },
+ "kitchen_hdr_trot": {
+  "shift_added_to_gt_us": -15000,
+  "rot_rmse_deg_at_shift": 0.6542652768534161,
+  "rot_rmse_deg_unshifted": 0.6999393482268647
+ },
+ "classroom_hdr_trot": {
+  "shift_added_to_gt_us": -20000,
+  "rot_rmse_deg_at_shift": 0.482478685601101,
+  "rot_rmse_deg_unshifted": 0.7068601482896826
+ },
+ "classroom_well-lit_comb": {
+  "shift_added_to_gt_us": -15000,
+  "rot_rmse_deg_at_shift": 0.835595726362169,
+  "rot_rmse_deg_unshifted": 1.0880493240151723
+ },
+ "classroom_well-lit_trot": {
+  "shift_added_to_gt_us": -20000,
+  "rot_rmse_deg_at_shift": 0.46040005302667436,
+  "rot_rmse_deg_unshifted": 0.6517225293711881
+ },
+ "lab2_hdr_comb": {
+  "shift_added_to_gt_us": -15000,
+  "rot_rmse_deg_at_shift": 0.6782804814092297,
+  "rot_rmse_deg_unshifted": 0.8550268048137172
+ },
+ "lab2_hdr_trot": {
+  "shift_added_to_gt_us": -20000,
+  "rot_rmse_deg_at_shift": 0.601962112899596,
+  "rot_rmse_deg_unshifted": 0.7815729366794512
+ },
+ "lab2_well-lit_comb": {
+  "shift_added_to_gt_us": -15000,
+  "rot_rmse_deg_at_shift": 0.7387358077638604,
+  "rot_rmse_deg_unshifted": 1.0016948610955174
+ }
+}
