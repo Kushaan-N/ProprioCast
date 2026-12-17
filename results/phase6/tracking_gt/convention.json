@@ -1,0 +1,7 @@
+{
+ "median_err_convention1_px": 1.476702094078064,
+ "median_err_convention2_px": 4.623887062072754,
+ "chosen": 1,
+ "median_raw_track_displacement_px": 2.631218671798706,
+ "note": "chosen on raw-event tracks only; a zero-motion predictor would score the displacement"
+}
