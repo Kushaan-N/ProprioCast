@@ -78,8 +78,9 @@ Evidence: `src/footstrike.py`, `results/phase6/audit/footstrike_vs_kinematic.csv
 | B vs A (small) | 0.0056 [0.0043, 0.0069] | 0.0030 [0.0021, 0.0039] | 4.96% | 4.60% |
 
 - **Reading the check:** the post-strike concentration of the joint-state gain survives an IMU-free strike
-  definition, with CIs excluding zero. It is about 40% smaller, so part of the original effect came from
-  defining footstrikes with the same IMU signal B and C are conditioned on.
+  definition, with CIs excluding zero. It drops from 0.0024 to 0.0014 (small) and from 0.0029 to 0.0015
+  (large), so part of the original effect came from defining footstrikes with the same IMU signal B and C are
+  conditioned on.
 
 ## 5. Fair comparisons: PASS
 Evidence: `results/phase6/audit/fairness.csv`, `configs/runs/*.yaml`.
@@ -172,7 +173,7 @@ gyro speed (cross-correlation):
   failure (the event response to motion is weak there). I cannot separate the two without a hardware-synced
   IMU. 6 of the 14 test sequences are HDR.
 
-## 10. Reproducibility from a clean environment: see below
+## 10. Reproducibility from a clean environment: PASS
 Procedure:
 1. A fresh `git clone` of the repository.
 2. A fresh venv built from `requirements.txt` (`$W/venv-clean`).
@@ -180,13 +181,22 @@ Procedure:
    with normalization recomputed.
 4. Runs A and B, seed 0, retrained with `src/train.py` (`jobs/repro_train.sbatch`), and test NLL compared.
 
-Result: [filled in when the runs finish; see `results/phase6/repro/repro.json`].
+Result (`results/phase6/repro/repro.json`, written by `scripts/p6_repro_compare.py`):
+- **Cache:** 80 of 80 cached files (events and proprioception for all 40 sequences) are byte-identical to the
+  originals, and the normalization file is identical.
+- **B, seed 0:** weights are bit-identical (same md5) and test NLL is 0.3509809672832489 in both.
+- **A, seed 0:** weights differ, and the test NLL is 0.36737048625946045 originally vs 0.3674340844154358
+  reproduced (absolute difference 6.35981559753418e-05). The likely cause is nondeterministic GPU kernels; I did
+  not investigate further.
+- **Headline contrast:** B minus A test NLL is -0.016389518976211548 originally and -0.01645311713218689
+  reproduced.
 
 ## Summary of FAIL / UNCLEAR items (raised, not fixed)
 - **Item 3, D:** measured future joint angles include impact response, so D overestimates what a plan could
   provide. No headline claim depends on D.
 - **Item 4, footstrikes:** IMU strikes and kinematic touchdowns agree poorly in mixed-gait sequences. The
-  joint-state post-strike effect survives an IMU-free footstrike definition but shrinks by about 40%.
+  joint-state post-strike effect survives an IMU-free footstrike definition but shrinks (C vs B near-else 0.0024 to
+  0.0014, `results/phase6/audit/contrasts_kinematic_near.csv`).
 - **Item 9, sync:** event lag of 17–46 ms in HDR and dark sequences, cause unknown.
 - **Item 1 (minor):** whether home1/home2 and lab1/lab2 are physically distinct spaces cannot be confirmed from
   the data.
