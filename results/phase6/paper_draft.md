@@ -10,16 +10,16 @@ resample whole test sequences, unless marked "window" (resampling windows, which
 |---|---|---|---|---|
 | 1 | Past IMU improves 50 ms event prediction over events alone (B vs A), at both model sizes | `results/phase6/audit/contrasts_cluster_levels.csv` | Tab. 1, Fig. (a) | supported |
 | 2 | The gain uses the timing of the body signal: timing-shuffled proprioception (E) does not beat events alone | `results/phase6/audit/contrasts_cluster_levels.csv` | Tab. 1 | supported |
-| 3 | Joint state adds a gain beyond IMU that is larger in the 30 ms after a footstrike (C vs B, near minus elsewhere) | `results/phase6/audit/contrasts_cluster_levels.csv`, `contrasts_kinematic_near.csv`, `leave_one_env_out.csv` | Tab. 1, Fig. (a) | supported (small; about 40% smaller with IMU-free footstrike times; absent in home2) |
+| 3 | Joint state adds a gain beyond IMU that is larger in the 30 ms after a footstrike (C vs B, near minus elsewhere) | `results/phase6/audit/contrasts_cluster_levels.csv`, `contrasts_kinematic_near.csv`, `leave_one_env_out.csv` | Tab. 1, Fig. (a) | supported (small; near-else 0.0024 with IMU footstrike times vs 0.0014 with kinematic ones, `contrasts_kinematic_near.csv`; absent in home2) |
 | 4 | Recorded future joint angles (D) add a near-strike gain over C | `results/phase6/audit/contrasts_cluster_levels.csv` | Tab. 1 | not supported (small model: CI includes 0 at sequence level) |
-| 5 | Learned predictors beat a calibrated geometric warp with rotation, translation and depth by about half in NLL | `results/phase4/contrasts.csv`, `results/phase5/large/contrasts.csv` | Tab. 2 | supported |
+| 5 | Learned predictors beat a calibrated geometric warp with rotation, translation and depth by 46.2% to 52.2% relative NLL | `results/phase4/contrasts.csv`, `results/phase5/large/contrasts.csv` | Tab. 2 | supported |
 | 6 | A 3M-parameter model with IMU and joint state (C) beats a 47M events-only model (AL) | `results/phase6/figs/fig_d_cross_size_contrasts.csv` | Fig. (d) | supported |
 | 7 | A 3M model with IMU only (B) beats the 47M events-only model (AL) | `results/phase6/figs/fig_d_cross_size_contrasts.csv` | Fig. (d) | partially supported (window CI excludes 0; sequence CI does not) |
 | 8 | The prediction residual detects synthetic independently moving objects, and body signals improve detection (C vs A, C vs E; CL vs AL, CL vs EL) | `results/phase6/imo/synthetic_test_auroc.csv`, `synthetic_test_paired.csv` | Tab. 3 | supported |
 | 9 | Joint state improves synthetic-object detection specifically near footstrikes (C vs B near; zero elsewhere) | `results/phase6/imo/synthetic_test_paired.csv` | Tab. 3 | supported |
 | 10 | On real moving objects in CEAR, body signals improve residual detection (large models) | `results/phase6/imo/labels_test_paired.csv`, `labels_test_auroc.csv` | Tab. 4, Fig. (c) | supported for 47M models (CL vs AL and vs EL); partially supported for 3M models (C vs A yes, C vs E CI includes 0); small set: 11 events, 72 positive windows |
 | 11 | Normalizing the residual by seed-ensemble uncertainty reduces false positives after footstrikes | `results/phase6/imo/val_choice.json`, `synthetic_test_fpr.csv` | Sec. 5.3 | not supported |
-| 12 | Cleaning events with body-conditioned predictions keeps feature tracking working through footstrikes | `results/phase6/tracking/test_contrasts.csv`, `test_per_env.csv`, `test_summary.csv` | Fig. (b), Tab. 5 | not supported (see Sec. 5.4) |
+| 12 | Cleaning events with body-conditioned predictions keeps feature tracking working through footstrikes | `results/phase6/tracking/test_summary.csv`, `verifier.csv`, `verifier_vs_raw.csv` | Fig. (b), Tab. 5 | not supported: every learned cleaner raises track loss vs raw events. The 2.1 check passes only relatively: B or C masks lose fewer tracks than A or E masks near strikes, in 4 of 4 environments for B, but also elsewhere |
 | 13 | Footstrikes produce an event-rate response within a few ms of the IMU impact in well-lit scenes | `results/phase6/sync/footstrike_sync_gyro.csv` | Sec. 6 | supported for well-lit (median lag 1.92 ms); unclear for HDR and dark |
 
 ## Abstract
@@ -33,7 +33,7 @@ own body signals, and whether that helps most around footstrikes.
 - **Joint state:** adding joint angles and velocities gives a further gain that is larger in the 30 ms after a
   footstrike (claim 3).
 - **Against geometry:** all learned models beat a geometric warp that uses calibrated gyro rotation,
-  leg-odometry translation and registered depth by about half in NLL (claim 5).
+  leg-odometry translation and registered depth by 46.2% to 52.2% in relative NLL (Table 2; claim 5).
 - **Size:** a 3M-parameter model with body signals beats a 47M-parameter events-only model (claim 6).
 - **Moving objects:** used as a forward model, the predictor's residual flags synthetic independently moving
   objects, and body signals improve detection (claim 8). Joint state helps detection only right after
@@ -60,7 +60,10 @@ baseline effect, not the contribution. The findings we consider non-obvious are:
   detecting synthetic moving objects, though the effect is small and partly tied to how footstrikes are
   defined.
 - **The residual is useful downstream.** It detects synthetic and real independently moving objects. Cleaning
-  events with the prediction does not help feature tracking: we report this negative result in full.
+  events with the prediction does not help feature tracking: every learned cleaner loses more tracks than raw
+  events. Body-conditioned masks only hurt less than events-only ones (Sec. 5.4).
+- **A better predictor is not a better cleaner.** The geometric warp, which loses to every learned model by
+  46.2% to 52.2% in NLL, masks events with fewer lost tracks than B or C elsewhere (Sec. 5.4).
 
 ## 2 Related work
 
@@ -169,8 +172,8 @@ before submission (novelty report, "Several load-bearing citations must be check
     (window CI) (`results/phase6/audit/leave_one_env_out.csv`).
   - When footstrike times come from joint kinematics instead of the IMU, it shrinks from 0.0024 to
     0.0014 [0.0009, 0.0019] (window CI) (`results/phase6/audit/contrasts_kinematic_near.csv`).
-- **Time course (Fig. (a)):** the IMU gain is roughly flat between strikes. The joint-state gain rises from the
-  strike to about +30 ms (`results/phase6/figs/fig_a_gain_vs_footstrike.csv`).
+- **Time course (Fig. (a)):** the IMU gain is roughly flat between strikes. The 3M joint-state gain (C vs B) rises
+  from the strike and peaks in the +30 ms bin (`results/phase6/figs/fig_a_gain_vs_footstrike.csv`).
 
 **Table 2.** Learned vs geometric warp with rotation, leg-odometry translation and depth (causal), relative
 NLL reduction, window CIs. Sources: `results/phase4/contrasts.csv` (3M), `results/phase5/large/contrasts.csv` (47M).
@@ -196,8 +199,8 @@ NLL reduction, window CIs. Sources: `results/phase4/contrasts.csv` (3M), `result
 Paired on identical bins (`results/phase6/figs/fig_d_cross_size_contrasts.csv`):
 - C beats AL by 0.0041 NLL [0.0025, 0.0055] (sequence).
 - B beats AL by 0.0011, with CI [0.0007, 0.0015] by window but [−0.0001, 0.0024] by sequence.
-- Adding IMU to the 3M model (A to B) gains about as much as growing events-only from 3M to 47M, and adding
-  IMU plus joints gains more.
+- Adding IMU to the 3M model (A to B) gains slightly more than growing events-only from 3M to 47M (B beats AL,
+  though not at sequence level), and adding IMU plus joints gains clearly more (C beats AL).
 
 ### 5.2 Detecting moving objects with the residual (Table 3, Table 4, Fig. (c))
 
@@ -287,7 +290,73 @@ Excluding the flicker negatives leaves the conclusions unchanged
 
 ### 5.4 Impact cleanup and feature tracking (Fig. (b), Table 5)
 
-[TRACKING RESULTS: filled from `results/phase6/tracking/test_summary.csv`, `test_contrasts.csv`, `test_per_env.csv`.]
+Sources:
+- `results/phase6/tracking/test_summary.csv` (Table 5).
+- `test_contrasts.csv` and `test_per_env.csv` (paired contrasts).
+- `verifier.csv` and `verifier_vs_raw.csv` (written by `scripts/p6_tracking_verify.py`).
+- `val_choice.json` (thresholds).
+- `figs/tracking_vs_footstrike.png` (Fig. (b)).
+
+Contrasts resample whole test sequences unless marked otherwise. A positive estimate means the first-named
+condition has the lower track-loss rate.
+
+**Thresholds.** For every predictor family, val chose the grid edge that removes the fewest events: mask@1.2 and
+keep@0.1. Val already preferred as little cleaning as the grid allowed.
+
+**Table 5.** Track-loss rate and forward-backward (FB) error (px) of surviving tracks, test, mean over 3 seeds
+(1 for the warp). Near is the 0 to 30 ms window after a footstrike. "Kept" is the fraction of events kept, over
+all bins.
+
+| condition | loss, near | loss, elsewhere | FB, near | FB, elsewhere | kept |
+|---|---|---|---|---|---|
+| raw events | 0.0213 | 0.0191 | 0.0937 | 0.0840 | 1.0000 |
+| subtract, A | 0.0440 | 0.0362 | 0.1333 | 0.1221 | 0.5217 |
+| subtract, B | 0.0452 | 0.0360 | 0.1360 | 0.1241 | 0.5087 |
+| subtract, C | 0.0452 | 0.0356 | 0.1357 | 0.1234 | 0.5101 |
+| subtract, E | 0.0436 | 0.0363 | 0.1330 | 0.1220 | 0.5231 |
+| subtract, warp | 0.0643 | 0.0590 | 0.1365 | 0.1297 | 0.6042 |
+| mask, A | 0.0556 | 0.0458 | 0.1502 | 0.1360 | 0.4850 |
+| mask, B | 0.0518 | 0.0438 | 0.1502 | 0.1358 | 0.4776 |
+| mask, C | 0.0525 | 0.0436 | 0.1510 | 0.1356 | 0.4782 |
+| mask, E | 0.0566 | 0.0463 | 0.1508 | 0.1363 | 0.4856 |
+| mask, warp | 0.0484 | 0.0396 | 0.1344 | 0.1221 | 0.5014 |
+| keep, A | 0.0230 | 0.0207 | 0.0895 | 0.0715 | 0.8667 |
+| keep, B | 0.0231 | 0.0207 | 0.0894 | 0.0713 | 0.8688 |
+| keep, C | 0.0230 | 0.0207 | 0.0895 | 0.0713 | 0.8691 |
+| keep, E | 0.0231 | 0.0207 | 0.0895 | 0.0715 | 0.8664 |
+| keep, warp | 0.0207 | 0.0200 | 0.0863 | 0.0708 | 0.8669 |
+
+**Findings:**
+- **No learned cleaner beats raw events on track loss.**
+  - Every learned cleaner raises track loss, near strikes and elsewhere, with sequence CIs excluding zero
+    (`verifier_vs_raw.csv`).
+  - Subtracting B's prediction changes near-strike loss by -0.0236 [-0.0364, -0.0123]. Masking with B changes it
+    by -0.0304 [-0.0415, -0.0191].
+  - The only near-strike loss estimate above zero is keep with the warp, +0.00051 [-0.00086, 0.00161], whose
+    CI includes zero.
+- **Keep-only lowers FB error but costs tracks.** It reduces FB error for every predictor, e.g. B elsewhere
+  +0.0127 px [0.0100, 0.0160]. It slightly raises track loss (B elsewhere -0.0030 [-0.0043, -0.0020]).
+- **The 2.1 check passes, but only in a relative sense** (`verifier.csv`):
+  - With the mask cleaner, B and C both lose fewer tracks near strikes than A and E.
+  - B vs A: +0.0035 [0.0015, 0.0058]. B vs E: +0.0045 [0.0024, 0.0066].
+  - C vs A: +0.0029 [0.0012, 0.0050]. C vs E: +0.0039 [0.0022, 0.0059].
+  - Per-environment CIs exclude zero in 4 of 4 environments for B against both A and E. For C, they exclude
+    zero in 3 of 4 against A (not home2) and 4 of 4 against E.
+  - No other kind and metric pair passes; subtract and keep show no reliable B or C advantage.
+- **Three qualifications of that pass:**
+  1. The body-conditioned masks only damage tracking less. They are still worse than not cleaning.
+  2. The advantage is not specific to footstrikes at sequence level. B over A is also positive elsewhere
+     (+0.0020 [0.0007, 0.0031]). The near-minus-elsewhere difference has a CI including zero for B vs A, C vs A
+     and C vs E. It excludes zero only for B vs E (+0.0021 [0.0001, 0.0040]).
+  3. The geometric warp is a better masker than B or C elsewhere. B mask vs warp mask, elsewhere:
+     -0.0042 [-0.0078, -0.0012]. Near strikes the CI includes zero.
+- **Interpretation.** In this setup, removing predicted events removes the edges LK tracks, and better event
+  prediction (lower NLL) does not make a better cleaner. Ego-motion events are signal for a tracker, not noise.
+  A cleaner would need to target impact-specific events, such as vibration texture, rather than everything
+  the model predicts. We did not test this.
+
+Claim 12 is therefore not supported as stated. The narrower result, that body-conditioned masks hurt tracking
+less than events-only or shuffled masks, holds.
 
 ## 6 Footstrike signature and synchronization
 
@@ -314,7 +383,8 @@ A CNN on 5 event maps detects IMU footstrikes from events alone with test F1 0.5
   - Agreement with joint-kinematic touchdowns is moderate in trot (recall 0.51 to 0.85) and poor in
     mixed-gait sequences (as low as 0.01) (`results/phase6/audit/footstrike_vs_kinematic.csv`).
   - IMU-defined windows partly favour IMU-conditioned models: with kinematic footstrike times the C vs B
-    near-strike effect is about 40% smaller, though still above zero (audit item 4).
+    near-strike effect drops from 0.0024 to 0.0014 NLL, though its CI still excludes zero (audit item 4,
+    `results/phase6/audit/contrasts_kinematic_near.csv`).
 - **Planned motion is approximated by recorded future joint angles,** because CEAR logs no motor commands.
   These include passive impact deflection, so D is an upper bound on what a plan could provide (audit item 3).
 - **Small absolute gains beyond the IMU.** C over B is 0.78% to 1.25% NLL; D over C is not reliable.
