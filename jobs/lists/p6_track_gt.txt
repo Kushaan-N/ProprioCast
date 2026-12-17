@@ -1,0 +1,14 @@
+raw
+A_s0
+A_s1
+A_s2
+B_s0
+B_s1
+B_s2
+C_s0
+C_s1
+C_s2
+E_s0
+E_s1
+E_s2
+geo_causal
