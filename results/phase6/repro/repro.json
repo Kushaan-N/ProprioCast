@@ -1,0 +1,57 @@
+{
+ "cache_files_compared": 80,
+ "cache_files_identical": 80,
+ "cache_files_different": [],
+ "norm_identical": true,
+ "runs": {
+  "A_s0": {
+   "original": {
+    "run": "A_s0",
+    "params": 3069506,
+    "film_params": 151424,
+    "tau": 0.30000001192092896,
+    "test_iou": 0.3493431745003732,
+    "test_mse": 0.4606301784515381,
+    "test_nll": 0.36737048625946045
+   },
+   "reproduced": {
+    "run": "A_s0",
+    "params": 3069506,
+    "film_params": 151424,
+    "tau": 0.30000001192092896,
+    "test_iou": 0.349168096698763,
+    "test_mse": 0.46085670590400696,
+    "test_nll": 0.3674340844154358
+   },
+   "weights_md5_original": "413381b2deee01f46391fd705e849d84",
+   "weights_md5_reproduced": "6268dad71c92affb1763e5ad29341428",
+   "abs_diff_test_nll": 6.35981559753418e-05
+  },
+  "B_s0": {
+   "original": {
+    "run": "B_s0",
+    "params": 3054146,
+    "film_params": 136064,
+    "tau": 0.30000001192092896,
+    "test_iou": 0.36486491737834514,
+    "test_mse": 0.40561285614967346,
+    "test_nll": 0.3509809672832489
+   },
+   "reproduced": {
+    "run": "B_s0",
+    "params": 3054146,
+    "film_params": 136064,
+    "tau": 0.30000001192092896,
+    "test_iou": 0.36486491737834514,
+    "test_mse": 0.40561285614967346,
+    "test_nll": 0.3509809672832489
+   },
+   "weights_md5_original": "cea1476d1a683bb01f755f020293598c",
+   "weights_md5_reproduced": "cea1476d1a683bb01f755f020293598c",
+   "abs_diff_test_nll": 0.0
+  }
+ },
+ "B_minus_A_test_nll_original": -0.016389518976211548,
+ "B_minus_A_test_nll_reproduced": -0.01645311713218689,
+ "environment": "fresh git clone at 678fe80, venv built from requirements.txt ($W/venv-clean), new cache dir"
+}
